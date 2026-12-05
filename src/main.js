@@ -137,7 +137,10 @@ function shellIcon(file) {
 async function iconFor(file) {
   if (!win.isWin || !file) return null;
   if (iconCache.has(file)) return iconCache.get(file);
-  if (file.startsWith('shell:')) { const p = shellIcon(file); iconCache.set(file, p); return p; }
+  // Windows egen ikon för genvägen eller programmet (samma som i Utforskaren) är den mest korrekta
+  const own = await shellIcon(file);
+  if (own) { iconCache.set(file, own); return own; }
+  if (file.startsWith('shell:')) { iconCache.set(file, null); return null; }
   let target = file;
   if (/\.lnk$/i.test(file)) {
     const l = readLnk(file);
