@@ -13,3 +13,5 @@ Provkör i demoläge på Linux: `npx electron . --no-sandbox`.
 
 ## Utgåvor
 GitHub Actions bygger Windows-versionen vid varje push och lägger den under **Releases → senaste** (och en release per version).
+
+Känt läge: Mac (ARM) och Amiga är inte portade ännu, endast Windows 11 byggs.

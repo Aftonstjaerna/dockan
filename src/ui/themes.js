@@ -75,6 +75,40 @@
   add('marmor', 'Marmor', 'Material', 'light', '#f1efec', 98, '#a98547', 14, { pattern: `${lin(63, 'transparent 31%', '#00000022 32%', 'transparent 34%', 'transparent 57%', '#00000018 58%', '#00000008 61%', 'transparent 63%')},${lin(155, 'transparent 40%', '#00000014 42%', 'transparent 46%')}`, edge: '#c9a864' });
   add('guld', 'Guld', 'Material', 'light', '#e6bc4f', 98, '#6b4a00', 16, { pattern: lin(115, '#fff3c4aa', 'transparent 25%', '#fff7d5cc 45%', 'transparent 60%', '#9c700088'), edge: '#8a6300', shine: 'inset 0 1px 2px #fff,0 6px 18px rgba(80,55,0,.5)', ink: '#2e1f00' });
 
+  // ---- 100 nya teman: 10 skinn × 10 färgpaletter ----
+  // Skinnen är inspirerade av macOS X (Aqua), Amiga Workbench, MagicWB och WBDock.
+  const SKINS = [
+    ['Aqua', 'Mac OS X', 14, (c) => ({ pattern: `${gloss(0.75, 0.3)},repeating-linear-gradient(180deg,rgba(255,255,255,.55) 0 1px,rgba(110,130,160,.12) 1px 3px)`, edge: 'rgba(120,135,160,.6)', shine: 'inset 0 1px 0 #fff,0 5px 16px rgba(0,0,0,.25)' })],
+    ['Aqua Pill', 'Mac OS X', 22, (c) => ({ pattern: `${gloss(0.8, 0.35)}`, edge: 'rgba(255,255,255,.7)', shine: `inset 0 1px 0 #fff,0 6px 18px ${c}55` })],
+    ['Workbench', 'Amiga', 0, (c) => ({ pattern: dots(`${c}33`, 4, 0.7), edge: '#000', shine: 'inset 2px 2px 0 #fff,inset -2px -2px 0 #555', font: mono, tr: 0 })],
+    ['MagicWB', 'Amiga', 2, (c) => ({ pattern: grid(`${c}22`, 8), edge: '#000', shine: `inset 0 -3px 0 ${c}`, font: mono, tr: 0 })],
+    ['WBDock', 'Amiga', 6, (c) => ({ pattern: 'repeating-linear-gradient(180deg,rgba(255,255,255,.14) 0 2px,transparent 2px 4px)', edge: '#222', shine: 'inset 1px 1px 0 rgba(255,255,255,.5),inset -1px -1px 0 rgba(0,0,0,.4)', font: mono, tr: 0 })],
+    ['Glas', 'Mac OS X', 20, (c) => ({ pattern: gloss(0.22, 0.05), edge: 'rgba(255,255,255,.4)', shine: 'inset 0 1px 1px rgba(255,255,255,.6)' })],
+    ['Neon', 'Modern', 16, (c) => ({ edge: c, shine: glow(`${c}80`) })],
+    ['Pärlemor', 'Mac OS X', 20, (c) => ({ pattern: lin(120, 'rgba(255,255,255,.45)', 'rgba(255,200,255,.14)', 'rgba(180,240,255,.25)'), edge: 'rgba(255,255,255,.9)', shine: 'inset 0 1px 2px #fff' })],
+    ['Metall', 'Modern', 10, (c) => ({ pattern: 'repeating-linear-gradient(90deg,rgba(255,255,255,.3) 0 1px,rgba(0,0,0,.07) 1px 2px,transparent 2px 4px)', edge: '#555', shine: 'inset 0 1px 0 rgba(255,255,255,.5)' })],
+    ['Papper', 'Modern', 4, (c) => ({ pattern: dots(`${c}40`, 9, 1), edge: '#b8a98a', shine: 'none', font: 'Georgia,"Times New Roman",serif' })],
+  ];
+  // [namn, läge, färgton, täckning, accent]
+  const PALETTES = [
+    ['Blå', 'dark', '#16283f', 52, '#1583ff'],
+    ['Grafit', 'dark', '#2a2d33', 88, '#9aa3ad'],
+    ['Mint', 'light', '#e6f7f1', 90, '#14a37f'],
+    ['Lavendel', 'light', '#efeaff', 90, '#7a4dff'],
+    ['Persika', 'light', '#fff0e6', 92, '#ff7a3d'],
+    ['Vulkan', 'dark', '#2a0d0d', 80, '#ff5a3c'],
+    ['Skog', 'dark', '#0f2318', 84, '#4fd17a'],
+    ['Hav', 'dark', '#062a3a', 84, '#2fd4e8'],
+    ['Solros', 'light', '#fff8d6', 92, '#e0a100'],
+    ['Rosé', 'light', '#fbe5ec', 92, '#d6336c'],
+  ];
+  const slug = (t) => t.toLowerCase().replace(/å/g, 'a').replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/é/g, 'e').replace(/ /g, '-');
+  for (const [sk, group, radius, skin] of SKINS) {
+    for (const [pn, mode, tint, tintOpacity, accent] of PALETTES) {
+      add(`${slug(sk)}-${slug(pn)}`, `${sk} ${pn}`, group, mode, tint, tintOpacity, accent, radius, skin(accent));
+    }
+  }
+
   window.THEMES = T;
   window.themePatch = (id) => { const { mode, tint, tintOpacity, accent, radius } = T[id]; return { theme: id, mode, tint, tintOpacity, accent, radius }; };
 })();

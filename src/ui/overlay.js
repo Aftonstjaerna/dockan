@@ -456,20 +456,37 @@ document.addEventListener('contextmenu', (e) => {
   if (!el) { if (e.target.closest('#dock, #menubar')) api.settings('dock'); return; }
   const a = shownApps[el.dataset.app];
   const r = el.getBoundingClientRect();
-  popups.appmenu = () => `<h2><span>${esc(a.name)}</span></h2>
+  popups.appmenu = () => (popup?.info ? appInfo(a) : `<h2><span>${esc(a.name)}</span></h2>
     ${a.windows.map((w, i) => `<button class="row" data-menu="focus" data-i="${i}">${icon('monitor')}<span class="main"><div>${esc(w.title)}</div></span></button>`).join('')}
     ${a.path ? `<button class="row" data-menu="open">${icon('plus')}Öppna nytt</button>` : ''}
     ${a.index !== undefined ? `<button class="row" data-menu="unpin">${icon('pin')}Ta bort från dockan</button>` : a.path ? `<button class="row" data-menu="pin">${icon('pin')}Fäst i dockan</button>` : ''}
-    ${a.windows.length ? `<button class="row" data-menu="close">${icon('x')}Stäng ${a.windows.length > 1 ? 'alla fönster' : 'fönstret'}</button>` : ''}`;
-  popup = { id: 'appmenu', x: r.left + r.width / 2, top: false, app: a };
+    ${a.windows.length ? `<button class="row" data-menu="close">${icon('x')}Stäng ${a.windows.length > 1 ? 'alla fönster' : 'fönstret'}</button>` : ''}
+    <button class="row" data-menu="info">${icon('info')}Information</button>`);
+  popup = { id: 'appmenu', x: r.left + r.width / 2, top: false, app: a, info: false };
   $('#popup').hidden = false; $('#tip').hidden = true; $('#dockwrap').classList.add('show');
   magnify(null); api.focus(true); renderPopup();
 });
+// Informationsvyn för en ikon: sökväg, program, fönster och vad som händer när den startas
+function appInfo(a) {
+  const rows = [
+    ['Program', a.name],
+    ['Sökväg', a.path || (a.windows[0]?.exe) || 'okänd'],
+    ['Fönster', a.windows.length ? a.windows.length + ' öppna' : 'inga öppna'],
+    ['Plats', a.index !== undefined ? 'fäst i dockan' : a.path ? 'inte fäst' : 'bara öppen just nu'],
+  ];
+  return `<h2><span>${esc(a.name)}</span></h2>
+    <dl class="info">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    ${a.path ? `<button class="row" data-menu="reveal">${icon('folder-open')}Visa i mappen</button>` : ''}
+    <button class="row" data-menu="back">${icon('arrow-left')}Tillbaka</button>`;
+}
 $('#popup').addEventListener('click', (e) => {
   const el = e.target.closest('[data-menu]');
   if (!el) return;
   e.stopPropagation();
   const a = popup.app; const act = el.dataset.menu;
+  if (act === 'info') { popup.info = true; renderPopup(); return; }
+  if (act === 'back') { popup.info = false; renderPopup(); return; }
+  if (act === 'reveal') { api.reveal(a.path); closePopup(); return; }
   if (act === 'focus') api.window({ action: 'activate', hwnd: a.windows[el.dataset.i].hwnd });
   if (act === 'open') api.launch(a.path);
   if (act === 'close') a.windows.forEach((w) => api.window({ action: 'close', hwnd: w.hwnd }));
@@ -522,12 +539,13 @@ document.addEventListener('pointercancel', endPress);
 window.addEventListener('blur', () => { if (press) endPress(); });
 /* Reservlösning: ibland kommer musknappen ner och upp på samma ikon utan att webbläsaren skickar
    något "click" (fönstret är inte aktivt). Då skickas klicket härifrån. */
-const CLICKABLE = '[data-app],[data-tray],[data-keys],[data-media],[data-w],[data-quick],[data-mode],[data-set]';
+const CLICKABLE = '[data-app],[data-tray],[data-keys],[data-media],[data-w],[data-quick],[data-mode],[data-set],'
+  + '#popup [data-menu],#popup [data-act],#popup [data-day],#popup [data-month],#popup [data-pomo],#popup [data-settings],#popup [data-refresh],#popup [data-folder],#popup [data-set],#popup [data-tray]';
 const sig = (el) => (el ? el.tagName + JSON.stringify(el.dataset) : '');
 let downSig = ''; let seq = 0; let clicked = 0; let downTime = 0;
 document.addEventListener('pointerdown', (e) => {
   seq++; downTime = Date.now();
-  const el = e.button === 0 ? e.target.closest?.('#dock, #menubar') && e.target.closest(CLICKABLE) : null;
+  const el = e.button === 0 ? e.target.closest?.(CLICKABLE) : null;
   downSig = sig(el);
 }, true);
 document.addEventListener('click', () => { clicked = seq; }, true);
@@ -625,6 +643,7 @@ async function start() {
     document.body.classList.toggle('fullscreen', state.config.hideOnFullscreen && w.fullscreen);
     renderSlot('apps'); if (changed) renderMenubar();
   });
+  api.on('apps', (list) => { state.apps = list; renderSlot('apps', true); });
   api.on('system', (s) => { state.system = s; sample(); renderSlot('system'); renderMenubar(); updateStats(); });
   api.on('weather', (w) => { state.weather = w; renderSlot('weather'); renderMenubar(); refreshPopup('weather'); });
   api.on('calendar', (c) => { state.calendar = c; renderSlot('calendar'); refreshPopup('calendar'); });

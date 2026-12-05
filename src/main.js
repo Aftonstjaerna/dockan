@@ -93,6 +93,12 @@ function scanApps() {
     });
   });
 }
+let appsScan = null;
+// Start-menyn och butiksapparna. En skanning åt gången; resultatet skickas till fönstren när det är klart.
+function refreshApps() {
+  if (!appsScan) appsScan = scanApps().finally(() => { appsScan = null; broadcast('apps', apps); });
+  return appsScan;
+}
 function defaultPinned() {
   if (!win.isWin) return apps.slice(0, 3);
   const pf = process.env.ProgramFiles || 'C:\\Program Files';
@@ -616,6 +622,7 @@ function scheduleTimers() {
   timers.forEach(clearInterval);
   timers = [
     setInterval(pollWindows, 800),
+    setInterval(refreshApps, 10 * 60000),
     setInterval(() => { if (config.hideTaskbar) win.setTaskbarHidden(true); }, 1000),
     setInterval(pinOverlay, 500),
     setInterval(ping, 5000),
@@ -652,7 +659,7 @@ const handlers = {
     calendar: { events: cache.events, error: cache.calendarError, at: cache.calendarAt }, version: app.getVersion() }),
   setConfig: (patch) => updateConfig(patch),
   icon: (file) => iconFor(file),
-  apps: async () => { await scanApps(); return apps; },
+  apps: () => apps,
   launch: (file) => launch(file),
   pickApp: async () => {
     const r = await dialog.showOpenDialog(settingsWin, {
@@ -696,6 +703,8 @@ const handlers = {
     if (['downloads', 'documents', 'pictures', 'desktop', 'music', 'videos', 'home'].includes(which)) shell.openPath(app.getPath(which));
     else if (which === 'trash' && win.isWin) spawn('explorer.exe', ['shell:RecycleBinFolder'], { detached: true, stdio: 'ignore' }).unref();
   },
+  // visar filen i sin mapp (Utforskaren på Windows, Finder på Mac)
+  reveal: (file) => { if (typeof file === 'string' && file && fs.existsSync(file)) shell.showItemInFolder(file); },
   emptyTrash: () => win.emptyRecycle(() => broadcast('trash', win.recycleInfo())),
   settings: (page) => openSettings(page),
   winSettings: (uri) => { if (win.isWin && /^ms-settings:[a-z-]*$/.test(uri)) shell.openExternal(uri); },
@@ -741,7 +750,8 @@ else {
       overlay.setFocusable(on); overlay.setSkipTaskbar(true); overlay.setAlwaysOnTop(true, 'pop-up-menu');
       if (on) overlay.focus();
     });
-    await scanApps();
+    // programlistan hämtas i bakgrunden: dockan visas direkt och ikonerna fylls på när listan är klar
+    refreshApps();
     if (!config.pinned) { config.pinned = defaultPinned(); saveConfig(); }
     if (!config.startPins) { config.startPins = defaultStart(); saveConfig(); }
     createOverlay();
