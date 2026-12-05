@@ -5,7 +5,9 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "bygg": "electron-packager . Dockan --platform=win32 --arch=x64 --out=dist --overwrite --icon=src/icon.ico --asar.unpack=\"**/{*.node,media.ps1,dockan-tray.exe,dockan-helper.exe}\" --ignore=\"^/(test|dist|native|gen_icons.py)\" --ignore=\"koffi-(linux|darwin|freebsd|openbsd|android)\" --ignore=\"node_modules/koffi/(vendor|doc)\"",
+    "bygg": "electron-packager . Dockan --platform=win32 --arch=x64 --out=dist --overwrite --icon=src/icon.ico --asar.unpack=\"**/{*.node,media.ps1,dockan-tray.exe,dockan-helper.exe}\" --ignore=\"^/(test|dist|native|amiga|gen_icons.py|MACOS.md)\" --ignore=\"koffi-(linux|darwin|freebsd|openbsd|android)\" --ignore=\"node_modules/koffi/(vendor|doc)\" --ignore=\"src/bin/dockan-mac$\"",
+    "bygg-mac-helper": "mkdir -p src/bin && swiftc -O native/mac/dockan-mac.swift -o src/bin/dockan-mac",
+    "bygg-mac": "electron-packager . Dockan --platform=darwin --arch=arm64 --out=dist --overwrite --icon=src/icon.png --asar.unpack=\"**/{dockan-mac}\" --ignore=\"^/(test|dist|native|amiga|gen_icons.py|LÄSMIG.txt)\" --ignore=\"koffi-(linux|win32|freebsd|openbsd|android)\" --ignore=\"node_modules/koffi/(vendor|doc)\" --ignore=\"src/bin/.*\\.exe$\"",
     "bygg-tray": "python -m ziglang cc -target x86_64-windows-gnu -O2 -s native/tray.c -o src/bin/dockan-tray.exe -luser32 -lgdi32 -lshell32",
     "bygg-helper": "python -m ziglang cc -target x86_64-windows-gnu -O2 -s -municode native/keys.c -o src/bin/dockan-helper.exe -luser32 -lgdi32 -lshell32 -lole32 -liphlpapi"
   },

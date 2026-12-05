@@ -203,3 +203,7 @@ textarea.field { height:200px; resize:none; }
 body.dragging #dock .tile { cursor:grabbing; }
 .tile.launching .letter, .tile.launching img { animation:hop .5s ease-in-out 3; }
 @keyframes hop { 50% { transform:translateY(-35%); } }
+.infolist { display:flex; flex-direction:column; gap:6px; font-size:12px; }
+.inforow { display:flex; flex-direction:column; gap:1px; padding:4px 6px; border-radius:7px; background:var(--soft); }
+.inforow b { font-size:10px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+.inforow span { overflow-wrap:anywhere; user-select:text; }

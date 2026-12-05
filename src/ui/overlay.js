@@ -120,6 +120,7 @@ function renderDock(force) {
   }
   for (const w of on) renderSlot(w.id, force);
   fitDock();
+  scheduleShape();
 }
 const slotCache = new Map();
 function renderSlot(id, force) {
@@ -139,6 +140,7 @@ function renderSlot(id, force) {
   } else el.innerHTML = html;
   if (id === 'apps') fillIcons(el);
   if (id === 'apps' || id === 'tray') fitDock(); else paintDock(0);
+  scheduleShape();
 }
 function fitDock() {
   const dock = $('#dock');
@@ -146,6 +148,7 @@ function fitDock() {
   const need = dock.offsetWidth + 16;
   if (need > innerWidth) dock.style.zoom = innerWidth / need;
   paintDock(0);
+  scheduleShape();
 }
 
 /* ---------- förstoringen ----------
@@ -197,6 +200,7 @@ function animate(now) {
   const moving = paintDock(dt);
   placeTip();
   mag.raf = moving ? requestAnimationFrame(animate) : 0;
+  if (!moving) scheduleShape();
 }
 function magnify(x) {
   mag.x = x;
@@ -332,7 +336,7 @@ async function openPopup(id, anchor) {
   $('#popup').hidden = false; $('#tip').hidden = true;
   $('#dockwrap').classList.add('show');
   magnify(null);
-  sendShape();
+  scheduleShape();
   api.focus(id !== 'tray');
   await renderPopup();
   if (needsKeyboard.includes(id)) setTimeout(() => $('#search, #newtask, #notes, #popup [data-focus]')?.focus(), 80);
@@ -343,7 +347,7 @@ function closePopup() {
   $('#popup').hidden = true; $('#popup').innerHTML = '';
   $('#dockwrap').classList.remove('show');
   api.focus(false);
-  sendShape();
+  scheduleShape();
 }
 // rita om öppen ruta när data ändras, men aldrig medan man skriver i den
 const refreshPopup = (...ids) => {
@@ -460,16 +464,61 @@ document.addEventListener('contextmenu', (e) => {
     ${a.windows.map((w, i) => `<button class="row" data-menu="focus" data-i="${i}">${icon('monitor')}<span class="main"><div>${esc(w.title)}</div></span></button>`).join('')}
     ${a.path ? `<button class="row" data-menu="open">${icon('plus')}Öppna nytt</button>` : ''}
     ${a.index !== undefined ? `<button class="row" data-menu="unpin">${icon('pin')}Ta bort från dockan</button>` : a.path ? `<button class="row" data-menu="pin">${icon('pin')}Fäst i dockan</button>` : ''}
+    <button class="row" data-menu="info">${icon('file-text')}Information…</button>
     ${a.windows.length ? `<button class="row" data-menu="close">${icon('x')}Stäng ${a.windows.length > 1 ? 'alla fönster' : 'fönstret'}</button>` : ''}`;
+  popups.appinfo = () => {
+    const info = popup?.info;
+    const app = popup?.app || a;
+    if (!info) return `<h2><span>${esc(app.name)}</span></h2><p class="muted">Hämtar information …</p>`;
+    const row = (label, val) => (val ? `<div class="inforow"><b>${label}</b><span>${esc(val)}</span></div>` : '');
+    const v = info.version || {};
+    const mainPath = info.exe || info.path;
+    const canReveal = !!(mainPath && !mainPath.startsWith('shell:') && !mainPath.startsWith('demo:'));
+    const modified = info.stat ? sv(info.stat.mtime, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    return `<h2><span>${esc(info.name || app.name)}</span></h2>
+      <div class="infolist">
+        ${row('Beskrivning', v.description)}
+        ${row('Produkt', v.product)}
+        ${row('Utgivare', v.company)}
+        ${row('Version', v.version)}
+        ${info.path && info.path !== info.exe ? row('Genväg', info.path) : ''}
+        ${row('Programfil', info.exe || (!info.path.startsWith('shell:') ? '' : info.path))}
+        ${info.stat ? row('Storlek & ändrad', `${fmtSize(info.stat.size)} · ${modified}`) : ''}
+        ${info.totalMem ? row('Minne', fmtSize(info.totalMem)) : ''}
+        ${info.pids?.length ? row('PID', info.pids.join(', ')) : ''}
+        ${info.windows?.length ? row('Fönster', info.windows.map((w) => w.title).join('\n')) : ''}
+      </div>
+      <div class="actions">
+        ${canReveal ? `<button class="pill" data-info="folder">${icon('folder')}Visa i Utforskaren</button>` : ''}
+        ${mainPath ? `<button class="pill" data-info="copy">${icon('clipboard')}Kopiera sökväg</button>` : ''}
+      </div>`;
+  };
+  endPress();
   popup = { id: 'appmenu', x: r.left + r.width / 2, top: false, app: a };
   $('#popup').hidden = false; $('#tip').hidden = true; $('#dockwrap').classList.add('show');
-  magnify(null); api.focus(true); renderPopup();
+  magnify(null); scheduleShape(); api.focus(true); renderPopup();
 });
 $('#popup').addEventListener('click', (e) => {
+  const infoBtn = e.target.closest('[data-info]');
+  if (infoBtn && popup?.info) {
+    e.stopPropagation();
+    const target = popup.info.exe || popup.info.path;
+    if (infoBtn.dataset.info === 'folder') { api.showInFolder(target); closePopup(); }
+    if (infoBtn.dataset.info === 'copy') { api.copyText(target); infoBtn.textContent = 'Kopierad!'; }
+    return;
+  }
   const el = e.target.closest('[data-menu]');
   if (!el) return;
   e.stopPropagation();
   const a = popup.app; const act = el.dataset.menu;
+  if (act === 'info') {
+    popup = { id: 'appinfo', x: popup.x, top: false, app: a, info: null };
+    renderPopup();
+    api.appInfo({ name: a.name, path: a.path, exe: a.exe, hwnds: a.windows.map((w) => w.hwnd) }).then((info) => {
+      if (popup?.id === 'appinfo' && popup.app === a) { popup.info = info; renderPopup(); }
+    });
+    return;
+  }
   if (act === 'focus') api.window({ action: 'activate', hwnd: a.windows[el.dataset.i].hwnd });
   if (act === 'open') api.launch(a.path);
   if (act === 'close') a.windows.forEach((w) => api.window({ action: 'close', hwnd: w.hwnd }));
@@ -480,10 +529,11 @@ $('#popup').addEventListener('click', (e) => {
 /* Dra för att byta plats på fästa program. Webbläsarens egen drag-och-släpp används inte: den
    börjar redan efter några få pixlar, och då blir ett vanligt klick med lite darr ingenting alls. */
 const DRAG_START = 18;
-let press = null; let swallowClick = false;
+let press = null; let swallowClick = false; let pressTimer = 0;
 const pinUnder = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest('#dock [data-pin]');
 const unmark = () => document.querySelectorAll('.dragover').forEach((x) => x.classList.remove('dragover'));
 function endPress() {
+  clearTimeout(pressTimer); pressTimer = 0;
   const later = press?.later || [];
   press = null; unmark(); document.body.classList.remove('dragging');
   for (const id of later) renderSlot(id);
@@ -494,10 +544,13 @@ document.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || !e.target.closest?.('#dock')) return;
   const pin = e.target.closest('[data-pin]');
   press = { x: e.clientX, y: e.clientY, from: pin ? Number(pin.dataset.pin) : null, dragging: false, later: new Set() };
+  // säkerhetsgräns så att en förlorad pointerup aldrig låser dockan
+  pressTimer = setTimeout(endPress, 4000);
 });
 document.addEventListener('pointermove', (e) => {
   if (!press) return;
   if (!(e.buttons & 1)) { endPress(); return; } // släpptes utanför fönstret
+  clearTimeout(pressTimer); pressTimer = setTimeout(endPress, 4000);
   if (press.from !== null && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_START) press.dragging = true;
   if (!press.dragging) return;
   document.body.classList.add('dragging'); $('#tip').hidden = true; unmark();
@@ -521,16 +574,26 @@ document.addEventListener('pointerup', (e) => {
 document.addEventListener('pointercancel', endPress);
 window.addEventListener('blur', () => { if (press) endPress(); });
 /* Reservlösning: ibland kommer musknappen ner och upp på samma ikon utan att webbläsaren skickar
-   något "click" (fönstret är inte aktivt). Då skickas klicket härifrån. */
+   något "click" (fönstret är inte aktivt). Då skickas klicket härifrån – men bara en gång per tryck. */
 const CLICKABLE = '[data-app],[data-tray],[data-keys],[data-media],[data-w],[data-quick],[data-mode],[data-set]';
 const sig = (el) => (el ? el.tagName + JSON.stringify(el.dataset) : '');
-let downSig = ''; let seq = 0; let clicked = 0; let downTime = 0;
+let downSig = ''; let seq = 0; let clicked = 0; let downTime = 0; let syntheticSeq = 0; let syntheticTime = 0;
 document.addEventListener('pointerdown', (e) => {
-  seq++; downTime = Date.now();
+  seq++; downTime = Date.now(); syntheticSeq = 0;
   const el = e.button === 0 ? e.target.closest?.('#dock, #menubar') && e.target.closest(CLICKABLE) : null;
   downSig = sig(el);
 }, true);
-document.addEventListener('click', () => { clicked = seq; }, true);
+document.addEventListener('click', (e) => {
+  if (swallowClick) { swallowClick = false; clicked = seq; e.stopImmediatePropagation(); return; }
+  // om reservklicket redan hanterade det här trycket och webbläsarens riktiga klick kommer sent: kasta dubbletten
+  if (e.isTrusted && e.detail > 0 && syntheticSeq === seq && Date.now() - syntheticTime < 1000) {
+    syntheticSeq = 0;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    return;
+  }
+  clicked = seq;
+}, true);
 document.addEventListener('pointerup', (e) => {
   const want = downSig; downSig = '';
   if (!want || e.button !== 0 || (press && press.dragging) || Date.now() - downTime > 1500) return;
@@ -538,14 +601,15 @@ document.addEventListener('pointerup', (e) => {
   if (!under || sig(under) !== want) return;
   const mine = seq;
   setTimeout(() => {
-    if (clicked >= mine) return;
+    if (clicked >= mine || seq !== mine) return;
     clicked = mine;
+    syntheticSeq = mine;
+    syntheticTime = Date.now();
     const target = document.elementFromPoint(e.clientX, e.clientY)?.closest(CLICKABLE) || under;
     if (target?.isConnected) target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
   }, 80);
 }, true);
 document.addEventListener('dragstart', (e) => { if (e.target.closest?.('#dock')) e.preventDefault(); });
-document.addEventListener('click', (e) => { if (swallowClick) { swallowClick = false; e.stopImmediatePropagation(); } }, true);
 
 /* Fönstret täcker hela skärmen men klipps till det som syns: menyraden, dockan och öppna rutor.
    Utanför de delarna finns inget fönster alls, så klick går till programmen bakom. Innanför tar
@@ -582,23 +646,36 @@ function windowShape() {
   if (!tip.hidden) { const r = tip.getBoundingClientRect(); add(r.left - 4, r.top - 4, r.right + 4, r.bottom + 4); }
   return out;
 }
+let shapeRaf = 0;
 function sendShape() {
   const rects = windowShape(); const key = JSON.stringify(rects);
   if (key !== shapeSent) { shapeSent = key; api.shape(rects); }
 }
-setInterval(sendShape, 50);
+function scheduleShape() {
+  if (!shapeRaf) shapeRaf = requestAnimationFrame(() => { shapeRaf = 0; sendShape(); });
+}
+function hideDockSoon() {
+  if (popup || hideTimer) return;
+  hideTimer = setTimeout(() => {
+    $('#dockwrap').classList.remove('show');
+    hideTimer = null;
+    scheduleShape();
+    setTimeout(scheduleShape, 360);
+  }, 500);
+}
 document.addEventListener('mousemove', (e) => {
   const onDock = !!e.target.closest?.('#dock, #hotzone');
   if (onDock) { clearTimeout(hideTimer); hideTimer = null; $('#dockwrap').classList.add('show'); }
-  else if (!popup && !hideTimer) hideTimer = setTimeout(() => { $('#dockwrap').classList.remove('show'); hideTimer = null; }, 500);
+  else hideDockSoon();
   magnify(!popup && inMagnifyZone(e) ? e.clientX : null);
   tipFor = e.target.closest?.('[data-tip]') || null;
   placeTip();
-  sendShape();
+  scheduleShape();
 });
 document.addEventListener('mouseleave', () => {
   magnify(null); tipFor = null; $('#tip').hidden = true;
-  if (!popup) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { $('#dockwrap').classList.remove('show'); hideTimer = null; }, 500); }
+  hideDockSoon();
+  scheduleShape();
 });
 api.on('blur', () => closePopup());
 
@@ -606,6 +683,7 @@ function applyAll() {
   applyTheme(state.config);
   document.body.classList.toggle('autohide', state.config.autohide);
   renderDock(true); renderMenubar(); refreshPopup('control', 'tasks', 'calendar', 'trash', 'tray');
+  scheduleShape();
 }
 
 async function start() {
@@ -619,11 +697,17 @@ async function start() {
     // bara anteckningar ändrades: rita inte om medan man skriver
     if (JSON.stringify({ ...old, notes: '' }) !== JSON.stringify({ ...c, notes: '' })) applyAll();
   });
+  api.on('apps', (list) => {
+    state.apps = list;
+    renderSlot('apps');
+    if (popup?.id === 'launcher') renderStartBody();
+  });
   api.on('windows', (w) => {
     const changed = w.title !== state.title;
     state.windows = w.list; state.active = w.active; state.title = w.title;
     document.body.classList.toggle('fullscreen', state.config.hideOnFullscreen && w.fullscreen);
     renderSlot('apps'); if (changed) renderMenubar();
+    scheduleShape();
   });
   api.on('system', (s) => { state.system = s; sample(); renderSlot('system'); renderMenubar(); updateStats(); });
   api.on('weather', (w) => { state.weather = w; renderSlot('weather'); renderMenubar(); refreshPopup('weather'); });
@@ -633,7 +717,7 @@ async function start() {
   api.on('tray', (list) => { state.tray = list; renderSlot('tray'); renderMenubar(); refreshPopup('tray'); });
   setInterval(tickPomo, 1000);
   setInterval(() => { renderSlot('calendar'); renderMenubar(); }, 10000);
-  addEventListener('resize', () => { fitDock(); if (popup) placePopup(); });
+  addEventListener('resize', () => { fitDock(); if (popup) placePopup(); scheduleShape(); });
   if (navigator.getBattery) {
     navigator.getBattery().then((b) => {
       // stationära datorer rapporterar 100 % och laddning: visa inget då

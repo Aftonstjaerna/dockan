@@ -1,6 +1,6 @@
 /* dockan-helper: tre små saker som kräver Windows egna funktioner.
  *
- *   dockan-helper run [keys] [net]   Windows-tangenten och/eller nätverkstrafik
+ *   dockan-helper run [keys] [net] [events]   Windows-tangenten, nätverk och/eller fönsterhändelser
  *   dockan-helper icon <sökväg>      ikonen för t.ex. en butiksapp, som base64
  *
  * Tangentbordet: programmet reagerar BARA på om Windows-tangenten trycks ensam.
@@ -121,6 +121,23 @@ static LRESULT CALLBACK mouseHook(int code, WPARAM wp, LPARAM lp) {
     return CallNextHookEx(NULL, code, wp, lp);
 }
 
+/* ---------- fönsterhändelser (SetWinEventHook) ---------- */
+static UINT_PTR winEventTimerId = 0;
+static void CALLBACK winEventTimer(HWND hwnd, UINT msg, UINT_PTR id, DWORD time) {
+    (void)hwnd; (void)msg; (void)time;
+    KillTimer(NULL, id);
+    winEventTimerId = 0;
+    output("{\"type\":\"win_event\"}\n");
+}
+static void CALLBACK winEventProc(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG idObject, LONG idChild, DWORD thread, DWORD time) {
+    (void)hook; (void)thread; (void)time;
+    if (!hwnd || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) return;
+    if (!winEventTimerId) {
+        UINT delay = (event == EVENT_SYSTEM_FOREGROUND) ? 25 : 80;
+        winEventTimerId = SetTimer(NULL, 0, delay, winEventTimer);
+    }
+}
+
 /* ---------- nätverkstrafik ---------- */
 static void jsonText(char *out, const WCHAR *w) {
     char utf[800];
@@ -221,10 +238,11 @@ static DWORD WINAPI readInput(LPVOID unused) {
 int wmain(int argc, wchar_t **argv) {
     if (argc == 3 && !wcscmp(argv[1], L"icon")) return printIcon(argv[2]);
     if (argc < 2 || wcscmp(argv[1], L"run")) return 1;
-    int keys = 0, net = 0;
+    int keys = 0, net = 0, events = 0;
     for (int i = 2; i < argc; i++) {
         if (!wcscmp(argv[i], L"keys")) keys = 1;
         if (!wcscmp(argv[i], L"net")) net = 1;
+        if (!wcscmp(argv[i], L"events")) events = 1;
     }
     InitializeCriticalSection(&lock);
     pending = CreateEventW(NULL, FALSE, FALSE, NULL);
@@ -240,9 +258,20 @@ int wmain(int argc, wchar_t **argv) {
         if (!kb) output("{\"type\":\"error\",\"what\":\"keys\"}\n");
     }
     if (net) CreateThread(NULL, 0, watchNetwork, NULL, 0, NULL);
+    HWINEVENTHOOK hEv1 = NULL, hEv2 = NULL, hEv3 = NULL;
+    if (events) {
+        DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+        hEv1 = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, NULL, winEventProc, 0, 0, flags);
+        hEv2 = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, NULL, winEventProc, 0, 0, flags);
+        hEv3 = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_NAMECHANGE, NULL, winEventProc, 0, 0, flags);
+        if (!hEv1 || !hEv2 || !hEv3) output("{\"type\":\"error\",\"what\":\"events\"}\n");
+    }
     CreateThread(NULL, 0, readInput, NULL, 0, NULL);
     output("{\"type\":\"ready\"}\n");
     while (GetMessageW(&m, NULL, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
+    if (hEv1) UnhookWinEvent(hEv1);
+    if (hEv2) UnhookWinEvent(hEv2);
+    if (hEv3) UnhookWinEvent(hEv3);
     if (kb) UnhookWindowsHookEx(kb);
     if (mouse) UnhookWindowsHookEx(mouse);
     return 0;

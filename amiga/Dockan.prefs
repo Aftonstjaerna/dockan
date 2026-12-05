@@ -1,0 +1,16 @@
+# Dockan 2.0 Amiga Configuration (PROGDIR:Dockan.prefs)
+# Themes: wb31, wb32, os39, magicwb, aqua, glass
+theme=wb32
+icon_size=40
+hover_zoom=8
+bottom_margin=6
+maggie3d=1
+show_clock=1
+show_sysinfo=1
+show_labels=1
+
+# Pinned Workbench items
+item=SYS:System/Shell
+item=SYS:Prefs
+item=SYS:Utilities/MultiView
+item=SYS:Tools/Calculator

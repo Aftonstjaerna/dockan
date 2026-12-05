@@ -15,6 +15,16 @@ ANVÄNDA
 - Inställningar: reglageknappen uppe till höger, eller Dockans ikon nere vid klockan.
 - Avsluta: Kontrollcenter > Avsluta.
 
+NYTT I 2.0
+- Snabbare start: programlistan och ikoner sparas mellan starter så att dockan visas direkt,
+  och "Starta med Windows" använder nu Schemaläggaren utan fördröjning.
+- Lägre processoranvändning: fönster ändras händelsestyrt i stället för med täta kontroller,
+  och vilande widgetar pausar sina hämtningar.
+- Information om program: högerklicka på en programikon i dockan och välj "Information…"
+  för att se sökväg, version, utgivare, storlek, minne och öppna fönster.
+- Pålitligare klick: dubbelklick från reservklick undviks och dockan låser sig inte om ett
+  program har hängt sig.
+
 NYTT I 1.2
 
 Appbiblioteket

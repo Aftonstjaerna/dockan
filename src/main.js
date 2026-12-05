@@ -1,12 +1,12 @@
 'use strict';
+try { require('module').enableCompileCache?.(); } catch {}
 const { app, clipboard, globalShortcut, BrowserWindow, ipcMain, screen, shell, dialog, Tray, Menu, nativeImage, session } = require('electron');
 const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
-const ICAL = require('ical.js');
-const win = require('./win');
+const win = process.platform === 'darwin' ? require('./mac') : require('./win');
 const DEFAULTS = require('./defaults');
 
 const MENUBAR_H = 28;
@@ -67,6 +67,10 @@ function walk(dir, out, depth = 0) {
   }
 }
 function scanApps() {
+  if (win.isMac) {
+    apps = win.scanApps();
+    return Promise.resolve();
+  }
   if (!win.isWin) {
     apps = ['Utforskaren', 'Google Chrome', 'Microsoft Edge', 'Anteckningar', 'Kalkylatorn', 'Paint', 'Word', 'Excel', 'PowerPoint', 'Spotify', 'Teams', 'Inställningar']
       .map((name) => ({ name, path: 'demo:' + name, exe: name === 'Google Chrome' ? 'demo:chrome' : '' }));
@@ -94,6 +98,7 @@ function scanApps() {
   });
 }
 function defaultPinned() {
+  if (win.isMac) return win.defaultPinned(apps);
   if (!win.isWin) return apps.slice(0, 3);
   const pf = process.env.ProgramFiles || 'C:\\Program Files';
   const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
@@ -109,6 +114,43 @@ function defaultPinned() {
 }
 
 const iconCache = new Map();
+const appsCachePath = () => path.join(app.getPath('userData'), 'apps-cache.json');
+const iconsCachePath = () => path.join(app.getPath('userData'), 'icons-cache.json');
+function loadAppsCache() {
+  try {
+    const data = JSON.parse(fs.readFileSync(appsCachePath(), 'utf8'));
+    if (Array.isArray(data)) apps = data.filter((a) => a && typeof a.name === 'string' && typeof a.path === 'string');
+  } catch { /* ingen cache ännu */ }
+}
+function saveAppsCache() {
+  try {
+    fs.mkdirSync(path.dirname(appsCachePath()), { recursive: true });
+    fs.writeFileSync(appsCachePath() + '.tmp', JSON.stringify(apps));
+    fs.renameSync(appsCachePath() + '.tmp', appsCachePath());
+  } catch {}
+}
+function loadIconsCache() {
+  try {
+    const data = JSON.parse(fs.readFileSync(iconsCachePath(), 'utf8'));
+    if (data && typeof data === 'object') {
+      for (const [k, v] of Object.entries(data)) if (typeof v === 'string' && v.startsWith('data:')) iconCache.set(k, v);
+    }
+  } catch { /* ingen ikoncache ännu */ }
+}
+let iconsSaveTimer = null;
+function scheduleSaveIcons() {
+  if (iconsSaveTimer) return;
+  iconsSaveTimer = setTimeout(() => {
+    iconsSaveTimer = null;
+    try {
+      const out = {};
+      for (const [k, v] of iconCache) if (typeof v === 'string' && v.startsWith('data:')) out[k] = v;
+      fs.mkdirSync(path.dirname(iconsCachePath()), { recursive: true });
+      fs.writeFileSync(iconsCachePath() + '.tmp', JSON.stringify(out));
+      fs.renameSync(iconsCachePath() + '.tmp', iconsCachePath());
+    } catch {}
+  }, 2000);
+}
 const helperExe = () => path.join(__dirname, 'bin', 'dockan-helper.exe').replace('app.asar', 'app.asar.unpacked');
 // butiksappar har ingen fil: ikonen hämtas via Windows skal
 function shellIcon(file) {
@@ -121,9 +163,26 @@ function shellIcon(file) {
   });
 }
 async function iconFor(file) {
-  if (!win.isWin || !file) return null;
+  if ((!win.isWin && !win.isMac) || !file) return null;
   if (iconCache.has(file)) return iconCache.get(file);
-  if (file.startsWith('shell:')) { const p = shellIcon(file); iconCache.set(file, p); return p; }
+  if (win.isMac) {
+    const p = win.iconFor(file, app).then((url) => {
+      if (url) { iconCache.set(file, url); scheduleSaveIcons(); }
+      else iconCache.delete(file);
+      return url;
+    });
+    iconCache.set(file, p);
+    return p;
+  }
+  if (file.startsWith('shell:')) {
+    const p = shellIcon(file).then((url) => {
+      if (url) { iconCache.set(file, url); scheduleSaveIcons(); }
+      else iconCache.delete(file);
+      return url;
+    });
+    iconCache.set(file, p);
+    return p;
+  }
   let target = file;
   if (/\.lnk$/i.test(file)) {
     const l = readLnk(file);
@@ -134,6 +193,7 @@ async function iconFor(file) {
   try { url = (await nativeImage.createThumbnailFromPath(target, { width: 128, height: 128 })).toDataURL(); } catch { /* reserv nedan */ }
   if (!url) { try { url = (await app.getFileIcon(target, { size: 'large' })).toDataURL(); } catch { url = null; } }
   iconCache.set(file, url);
+  if (url) scheduleSaveIcons();
   return url;
 }
 
@@ -151,6 +211,7 @@ function defaultStart() {
   return out.slice(0, 21);
 }
 function recentFiles() {
+  if (win.isMac) return win.recentFiles();
   if (!win.isWin) return ['Matteprov kapitel 3.docx', 'Planering v49.pdf', 'Betygsunderlag.xlsx', 'Klassfoto.jpg'].map((name, i) => ({ name, path: 'demo:' + name, time: Date.now() - i * 5400000 }));
   const dir = app.getPath('recent');
   let list = [];
@@ -168,7 +229,7 @@ function recentFiles() {
 }
 
 async function launch(file) {
-  if (!win.isWin) return;
+  if (!win.isWin && !win.isMac) return;
   win.allowForeground(0xFFFFFFFF); // annars kan det nya fönstret hamna bakom de andra
   if (file.startsWith('shell:')) { spawn('explorer.exe', [file], { detached: true, stdio: 'ignore' }).unref(); return; }
   const err = await shell.openPath(file);
@@ -194,11 +255,17 @@ function systemStats() {
 }
 let lastForeign = 0;
 let lastFg = { hwnd: 0, title: 'Skrivbordet' };
+let lastWindowsJson = '';
 function pollWindows() {
   const fg = win.foreground();
   if (!fg.own && fg.hwnd) { lastForeign = fg.hwnd; lastFg = fg; }
   allowWinKey(!(config.hideOnFullscreen && !fg.own && fg.fullscreen));
-  broadcast('windows', { list: win.listWindows(), active: lastForeign, title: lastFg.title, fullscreen: !fg.own && fg.fullscreen });
+  const payload = { list: win.listWindows(), active: lastForeign, title: lastFg.title, fullscreen: !fg.own && fg.fullscreen };
+  const json = JSON.stringify(payload);
+  if (json !== lastWindowsJson) {
+    lastWindowsJson = json;
+    broadcast('windows', payload);
+  }
 }
 
 async function getJson(url) {
@@ -227,6 +294,7 @@ async function refreshWeather() {
 }
 
 function parseCalendar(source, from, to) {
+  const ICAL = require('ical.js');
   const root = new ICAL.Component(ICAL.parse(source));
   for (const tz of root.getAllSubcomponents('vtimezone')) ICAL.TimezoneService.register(tz);
   const all = root.getAllSubcomponents('vevent').map((c) => new ICAL.Event(c));
@@ -253,6 +321,13 @@ function parseCalendar(source, from, to) {
 let calSeq = 0;
 async function refreshCalendars() {
   const seq = ++calSeq;
+  if (!config.calendars.length) {
+    if (cache.events.length || cache.calendarError) {
+      cache.events = []; cache.calendarError = ''; cache.calendarAt = Date.now();
+      broadcast('calendar', { events: [], error: '', at: cache.calendarAt });
+    }
+    return;
+  }
   const now = new Date();
   const from = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const to = new Date(now.getFullYear(), now.getMonth() + 4, 1);
@@ -274,8 +349,20 @@ async function refreshCalendars() {
 }
 
 let mediaProc = null;
+let macMediaTimer = null;
 function syncMedia() {
-  const wanted = win.isWin && (config.widgets.some((w) => w.id === 'music' && w.on) || (config.menubar && config.menu.music));
+  const wanted = (win.isWin || win.isMac) && (config.widgets.some((w) => w.id === 'music' && w.on) || (config.menubar && config.menu.music));
+  if (win.isMac) {
+    if (!wanted) { clearInterval(macMediaTimer); macMediaTimer = null; return; }
+    if (macMediaTimer) return;
+    const pollMacMedia = async () => {
+      const m = await win.nowPlaying();
+      if (JSON.stringify(m) !== JSON.stringify(cache.media)) { cache.media = m; broadcast('media', cache.media); }
+    };
+    pollMacMedia();
+    macMediaTimer = setInterval(pollMacMedia, 2000);
+    return;
+  }
   if (!wanted) { mediaProc?.kill(); mediaProc = null; return; }
   if (mediaProc) return;
   const script = path.join(__dirname, 'media.ps1').replace('app.asar', 'app.asar.unpacked');
@@ -356,6 +443,8 @@ let helper = null; let helperArgs = ''; let helperFails = 0; let netLast = null;
 const widgetOn = (id) => config.widgets.some((w) => w.id === id && w.on);
 const wantsNet = () => widgetOn('net') || (widgetOn('system') && config.sysShow.net);
 const wantsPing = () => widgetOn('internet') || (widgetOn('system') && config.sysShow.ping);
+const wantsDisks = () => widgetOn('disk') || (widgetOn('system') && config.sysShow.disk);
+const wantsSystem = () => widgetOn('system') || (config.menubar && config.menu.system);
 function netSample(rx, tx, extra) {
   const now = Date.now();
   const dt = netLast ? (now - netLast.t) / 1000 : 0;
@@ -379,6 +468,7 @@ function demoNet() {
 function helperLine(msg) {
   if (msg.type === 'win') toggleLauncher();
   else if (msg.type === 'net') netSample(msg.rx, msg.tx, { name: msg.name, kind: msg.kind, speed: msg.speed });
+  else if (msg.type === 'win_event') pollWindows();
 }
 function stopHelper() {
   const child = helper;
@@ -387,7 +477,7 @@ function stopHelper() {
 }
 function syncHelper() {
   if (!win.isWin) return;
-  const args = [config.winKey && 'keys', wantsNet() && 'net'].filter(Boolean);
+  const args = [config.winKey && 'keys', wantsNet() && 'net', 'events'].filter(Boolean);
   if (args.join() === helperArgs && (helper || !args.length)) return;
   stopHelper(); netLast = null;
   if (!args.length || helperFails > 3) return;
@@ -412,7 +502,9 @@ function allowWinKey(on) {
   helper?.stdin.write(`winkey ${on ? 1 : 0}\n`);
 }
 function focusOverlay() {
-  overlay.setFocusable(true); overlay.setSkipTaskbar(true); overlay.setAlwaysOnTop(true, 'pop-up-menu');
+  overlay.setFocusable(true); overlay.setSkipTaskbar(true);
+  overlay.setAlwaysOnTop(true, win.isMac ? 'floating' : 'pop-up-menu');
+  if (win.isMac) overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   overlay.focus();
 }
 function toggleLauncher() {
@@ -441,7 +533,7 @@ function ping() {
 }
 let diskBusy = false;
 async function disks() {
-  if (diskBusy) return;
+  if (diskBusy || !wantsDisks()) return;
   diskBusy = true;
   const roots = win.isWin ? 'CDEFGHIJ'.split('').map((l) => l + ':\\') : ['/'];
   const out = [];
@@ -451,11 +543,16 @@ async function disks() {
   diskBusy = false;
   broadcast('disks', out);
 }
-let clips = []; let clipLast = null;
+let clips = []; let clipLast = null; let clipSeq = -1;
 let clipBusy = false;
 async function pollClipboard() {
-  if (!widgetOn('clipboard')) { clips = []; clipLast = null; return; }
+  if (!widgetOn('clipboard')) { clips = []; clipLast = null; clipSeq = -1; return; }
   if (clipBusy) return;
+  if (win.isWin) {
+    const seq = win.clipboardSeq();
+    if (seq === clipSeq) return;
+    clipSeq = seq;
+  }
   clipBusy = true;
   try {
     const text = await clipboard.readText();
@@ -491,6 +588,7 @@ const news = () => cachedFetch('news' + config.newsUrl, 10 * 60000, async () => 
 });
 const rates = () => cachedFetch('rates', 3600000, () => getJson('https://api.frankfurter.dev/v1/latest?base=SEK&symbols=EUR,USD,GBP,NOK,DKK'));
 function power(action) {
+  if (win.isMac) { win.power(action, dialog); return; }
   if (!win.isWin) return;
   if (action === 'lock') { win.lock(); return; }
   const run = (file, args) => execFile(file, args, { windowsHide: true }, (e) => { if (e) dialog.showErrorBox('Dockan', 'Windows kunde inte utföra åtgärden.\n' + e.message); });
@@ -499,7 +597,7 @@ function power(action) {
   if (action === 'logoff') run('shutdown.exe', ['/l']);
   if (action === 'sleep') run('powershell.exe', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend',$false,$false)"]);
 }
-const KEYS = { screenshot: [0x5B, 0x10, 0x53], emoji: [0x5B, 0xBE], desktop: [0x5B, 0x44], taskview: [0x5B, 0x09] };
+const KEYS = win.isMac ? win.KEYS : { screenshot: [0x5B, 0x10, 0x53], emoji: [0x5B, 0xBE], desktop: [0x5B, 0x44], taskview: [0x5B, 0x09] };
 
 function downloads() {
   const dir = app.getPath('downloads');
@@ -529,7 +627,7 @@ let shape = [{ x: 0, y: 0, width: 1, height: 1 }];
 function applyShape() { if (overlay && !overlay.isDestroyed()) overlay.setShape(shape); }
 function setShape(rects) {
   if (!Array.isArray(rects)) return;
-  const ok = rects.slice(0, 12).filter((r) => r && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger(r[k]) && r[k] >= 0 && r[k] < 20000));
+  const ok = rects.slice(0, 12).filter((r) => r && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger(r[k]) && r[k] >= 0 && r[k] < 20000) && r.width > 0 && r.height > 0);
   shape = ok.length ? ok.map(({ x, y, width, height }) => ({ x, y, width, height })) : [{ x: 0, y: 0, width: 1, height: 1 }];
   applyShape();
 }
@@ -546,11 +644,12 @@ function createOverlay() {
     x: b.x, y: b.y, width: b.width, height: b.height - 1, frame: false, transparent: true, resizable: false,
     movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true,
     // verktygsfönster flyttas inte av Windows när arbetsytan ändras
-    ...(win.isWin ? { type: 'toolbar' } : {}),
+    ...(win.isWin ? { type: 'toolbar' } : win.isMac ? { type: 'panel' } : {}),
     focusable: false, hasShadow: false, show: false, enableLargerThanScreen: true, webPreferences,
   });
   harden(overlay);
-  overlay.setAlwaysOnTop(true, 'pop-up-menu');
+  overlay.setAlwaysOnTop(true, win.isMac ? 'floating' : 'pop-up-menu');
+  if (win.isMac) overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   shape = [{ x: 0, y: 0, width: 1, height: 1 }];
   applyShape();
   overlay.loadFile(path.join(__dirname, 'ui', 'overlay.html'));
@@ -597,38 +696,79 @@ function releaseSystem() {
   }
   win.setTaskbarHidden(false);
   mediaProc?.kill();
+  clearInterval(macMediaTimer); macMediaTimer = null;
   stopTray();
   stopHelper();
   globalShortcut.unregisterAll();
 }
 
+let lastAutostart = null;
+const escXml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Schemalagd aktivitet vid inloggning utan fördröjning (PT0S), eftersom Windows fördröjer Run-nyckeln
+function syncAutostart(on) {
+  if (win.isMac && app.isPackaged && on !== lastAutostart) {
+    lastAutostart = on;
+    app.setLoginItemSettings({ openAtLogin: on });
+    return;
+  }
+  if (!win.isWin || !app.isPackaged || on === lastAutostart) return;
+  lastAutostart = on;
+  if (on) {
+    const userId = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${os.userInfo().username}` : os.userInfo().username;
+    const xmlPath = path.join(app.getPath('userData'), 'dockan-autostart.xml');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>${escXml(userId)}</UserId><Delay>PT0S</Delay></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>${escXml(userId)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>
+  <Actions Context="Author"><Exec><Command>${escXml(process.execPath)}</Command></Exec></Actions>
+</Task>`;
+    try {
+      fs.mkdirSync(path.dirname(xmlPath), { recursive: true });
+      fs.writeFileSync(xmlPath, xml, 'utf8');
+      execFile('schtasks.exe', ['/Create', '/TN', 'Dockan', '/XML', xmlPath, '/F'], { windowsHide: true }, (err) => {
+        try { fs.unlinkSync(xmlPath); } catch {}
+        // rensa gamla Run-nyckeln vid migrering, eller använd som reserv om schtasks nekas
+        app.setLoginItemSettings({ openAtLogin: !!err });
+      });
+    } catch {
+      app.setLoginItemSettings({ openAtLogin: true });
+    }
+  } else {
+    execFile('schtasks.exe', ['/Delete', '/TN', 'Dockan', '/F'], { windowsHide: true }, () => {});
+    app.setLoginItemSettings({ openAtLogin: false });
+  }
+}
+
 let reserveKey = '';
-function applySystemSettings(force) {
+function applySystemSettings(force, deferServices = false) {
   const key = JSON.stringify([config.menubar, config.reserveMenubar, config.reserveDock, config.autohide, config.iconSize]);
   if (force || key !== reserveKey) { reserveKey = key; syncReservations(); }
   win.setTaskbarHidden(config.hideTaskbar);
-  if (win.isWin && app.isPackaged) app.setLoginItemSettings({ openAtLogin: config.autostart });
-  syncMedia();
-  syncTray();
+  syncAutostart(config.autostart);
   syncHelper();
+  if (!deferServices) {
+    syncMedia();
+    syncTray();
+  }
 }
 function scheduleTimers() {
   timers.forEach(clearInterval);
   timers = [
-    setInterval(pollWindows, 800),
-    setInterval(() => { if (config.hideTaskbar) win.setTaskbarHidden(true); }, 1000),
-    setInterval(pinOverlay, 500),
+    setInterval(pollWindows, 5000),
+    setInterval(() => { if (config.hideTaskbar) win.setTaskbarHidden(true); }, 3000),
+    setInterval(pinOverlay, 2500),
     setInterval(ping, 5000),
     setInterval(disks, 60000),
     setInterval(pollClipboard, 1200),
     ...(win.isWin ? [] : [setInterval(() => wantsNet() && demoNet(), 1000)]),
-    setInterval(() => broadcast('system', systemStats()), 2000),
+    setInterval(() => { if (wantsSystem()) broadcast('system', systemStats()); }, 2000),
     setInterval(refreshWeather, 15 * 60000),
     setInterval(refreshCalendars, Math.max(5, config.calendarRefresh) * 60000),
-    setInterval(() => broadcast('trash', win.recycleInfo()), 5000),
+    setInterval(() => { if (widgetOn('trash')) broadcast('trash', win.recycleInfo()); }, 5000),
     // håll dockan överst även efter att andra fönster tagit platsen
     // inte direkt efter ett klick på en ikon vid klockan: då kan programmets meny vara öppen
-    setInterval(() => { if (overlay?.isVisible() && Date.now() - lastTrayClick > 30000) overlay.moveTop(); }, 4000),
+    setInterval(() => { if (overlay?.isVisible() && Date.now() - lastTrayClick > 30000 && (!win.isWin || !win.foreground().own)) overlay.moveTop(); }, 10000),
   ];
 }
 
@@ -648,11 +788,32 @@ function updateConfig(patch) {
 
 /* ---------- IPC ---------- */
 const handlers = {
-  init: () => ({ config, apps, isWin: win.isWin, media: cache.media, weather: cache.weather, system: systemStats(), trash: win.recycleInfo(), tray: trayList(), user: os.userInfo().username, clips, shortcutOk,
+  init: () => ({ config, apps, isWin: win.isWin, isMac: !!win.isMac, media: cache.media, weather: cache.weather, system: systemStats(), trash: win.recycleInfo(), tray: trayList(), user: os.userInfo().username, clips, shortcutOk,
     calendar: { events: cache.events, error: cache.calendarError, at: cache.calendarAt }, version: app.getVersion() }),
   setConfig: (patch) => updateConfig(patch),
   icon: (file) => iconFor(file),
-  apps: async () => { await scanApps(); return apps; },
+  apps: async () => { await scanApps(); saveAppsCache(); return apps; },
+  appInfo: ({ name, path: appPath, exe, hwnds } = {}) => {
+    let targetExe = exe || '';
+    if (!targetExe && appPath && /\.lnk$/i.test(appPath)) targetExe = readLnk(appPath)?.target || '';
+    const winList = Array.isArray(hwnds) && hwnds.length ? win.listWindows().filter((w) => hwnds.includes(w.hwnd)) : [];
+    if (!targetExe && winList.length) targetExe = winList[0].exe || '';
+    const pids = [...new Set(winList.map((w) => w.pid).filter(Boolean))];
+    const mem = win.isWin && pids.length ? win.processMemory(pids) : {};
+    const totalMem = Object.values(mem).reduce((a, b) => a + b, 0);
+    const version = win.isWin && targetExe ? win.fileVersion(targetExe) : null;
+    const statTarget = targetExe || (appPath && !appPath.startsWith('shell:') && !appPath.startsWith('demo:') ? appPath : '');
+    let stat = null;
+    if (statTarget) {
+      try { const s = fs.statSync(statTarget); if (s.isFile() || (win.isMac && statTarget.endsWith('.app'))) stat = { size: s.size, mtime: s.mtimeMs }; } catch {}
+    }
+    return {
+      name: name || '', path: appPath || '', exe: targetExe, version, stat,
+      windows: winList.map((w) => ({ hwnd: w.hwnd, pid: w.pid, title: w.title })), pids, mem, totalMem,
+    };
+  },
+  showInFolder: (p) => { if (p && !String(p).startsWith('shell:') && !String(p).startsWith('demo:')) shell.showItemInFolder(p); },
+  copyText: (t) => { if (typeof t === 'string') clipboard.writeText(t); },
   launch: (file) => launch(file),
   pickApp: async () => {
     const r = await dialog.showOpenDialog(settingsWin, {
@@ -695,10 +856,14 @@ const handlers = {
   openFolder: (which) => {
     if (['downloads', 'documents', 'pictures', 'desktop', 'music', 'videos', 'home'].includes(which)) shell.openPath(app.getPath(which));
     else if (which === 'trash' && win.isWin) spawn('explorer.exe', ['shell:RecycleBinFolder'], { detached: true, stdio: 'ignore' }).unref();
+    else if (which === 'trash' && win.isMac) win.openTrash();
   },
   emptyTrash: () => win.emptyRecycle(() => broadcast('trash', win.recycleInfo())),
   settings: (page) => openSettings(page),
-  winSettings: (uri) => { if (win.isWin && /^ms-settings:[a-z-]*$/.test(uri)) shell.openExternal(uri); },
+  winSettings: (uri) => {
+    if (win.isWin && /^ms-settings:[a-z-]*$/.test(uri)) shell.openExternal(uri);
+    else if (win.isMac) win.openSystemSettings(uri);
+  },
   lock: () => win.lock(),
   quit: () => app.quit(),
   refresh: (what) => (what === 'weather' ? refreshWeather() : refreshCalendars()),
@@ -729,21 +894,25 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => openSettings('general'));
   app.whenReady().then(async () => {
+    if (win.isMac && app.dock) app.dock.hide();
     app.setAppUserModelId('se.dockan.app');
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'notifications'));
     loadConfig();
+    loadAppsCache();
+    loadIconsCache();
     for (const [name, fn] of Object.entries(handlers)) {
       ipcMain.handle(name, (e, arg) => (e.senderFrame.url.startsWith('file:') ? fn(arg) : null));
     }
     ipcMain.on('shape', (e, rects) => { if (e.sender === overlay?.webContents) setShape(rects); });
     ipcMain.on('focus', (e, on) => {
       if (!overlay) return;
-      overlay.setFocusable(on); overlay.setSkipTaskbar(true); overlay.setAlwaysOnTop(true, 'pop-up-menu');
+      overlay.setFocusable(on); overlay.setSkipTaskbar(true);
+      overlay.setAlwaysOnTop(true, win.isMac ? (on ? 'pop-up-menu' : 'floating') : 'pop-up-menu');
+      if (win.isMac) overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       if (on) overlay.focus();
     });
-    await scanApps();
     if (!config.pinned) { config.pinned = defaultPinned(); saveConfig(); }
-    if (!config.startPins) { config.startPins = defaultStart(); saveConfig(); }
+    if (!config.startPins && apps.length) { config.startPins = defaultStart(); saveConfig(); }
     createOverlay();
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 32, height: 32 }));
     tray.setToolTip('Dockan');
@@ -754,11 +923,23 @@ else {
       { label: 'Avsluta Dockan', click: () => app.quit() },
     ]));
     tray.on('click', () => openSettings('general'));
-    applySystemSettings(true);
+    applySystemSettings(true, true);
     syncShortcut();
     scheduleTimers();
-    ping(); disks();
-    refreshWeather(); refreshCalendars();
+    // skjut upp tyngre bakgrundsjobb tills dockan redan syns på skärmen
+    overlay.once('ready-to-show', () => {
+      setTimeout(() => {
+        syncMedia();
+        syncTray();
+        scanApps().then(() => {
+          saveAppsCache();
+          if (!config.startPins) { config.startPins = defaultStart(); saveConfig(); broadcast('config', config); }
+          broadcast('apps', apps);
+        });
+        ping(); disks();
+        refreshWeather(); refreshCalendars();
+      }, 150);
+    });
     for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) {
       screen.on(ev, (e, d, changed) => {
         if (changed && changed.length === 1 && changed[0] === 'workArea') { setTimeout(pinOverlay, 100); return; }

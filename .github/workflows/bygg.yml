@@ -47,3 +47,41 @@ jobs:
             gh release delete "$TAG" --yes --cleanup-tag || true
             gh release create "$TAG" Dockan-*.zip --title "Dockan $V" --notes "$NOTES"
           done
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run bygg-mac-helper
+      - run: npm run bygg-mac
+      - name: Packa
+        run: |
+          V=$(node -p "require('./package.json').version")
+          mkdir -p ut/Dockan
+          cp -R dist/Dockan-darwin-arm64/Dockan.app ut/Dockan/
+          cp MACOS.md ut/Dockan/
+          (cd ut && ditto -c -k --sequesterRsrc --keepParent Dockan "../Dockan-$V-macOS-arm64.zip")
+          ls -la *.zip
+      - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/main'
+        with:
+          name: Dockan-macOS-${{ github.ref_name }}
+          path: Dockan-*-macOS-arm64.zip
+
+  amiga:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kompilera Amiga 68080
+        run: |
+          docker run --rm -v "$PWD/amiga:/work" -w /work amigadev/crosstools:m68k-amigaos make
+          mkdir -p ut/Dockan-Amiga
+          cp amiga/Dockan amiga/Dockan.prefs amiga/README.md ut/Dockan-Amiga/
+          (cd ut && zip -qr9 ../Dockan-Amiga-68080.zip Dockan-Amiga)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dockan-Amiga-68080
+          path: Dockan-Amiga-68080.zip

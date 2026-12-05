@@ -6,10 +6,12 @@ if (!isWin) {
   const demo = ['Google Chrome', 'Anteckningar'];
   module.exports = {
     isWin,
-    listWindows: () => [{ hwnd: 1, title: 'Matteplanering – ' + demo[0], exe: 'demo:chrome', cls: 'Demo' }],
+    listWindows: () => [{ hwnd: 1, pid: 1234, title: 'Matteplanering – ' + demo[0], exe: 'demo:chrome', cls: 'Demo' }],
     foreground: () => ({ hwnd: 1, title: 'Skrivbordet', fullscreen: false }),
     activate() {}, minimize() {}, isMinimized: () => false, close() {}, pin() {}, reserve() {}, unreserve() {}, setTaskbarHidden() {},
-    mediaKey() {}, combo() {}, clipboardSecret: () => false, allowForeground() {}, quickSettings() {}, recycleInfo: () => ({ items: 3, size: 48_300_000 }), emptyRecycle() {}, lock() {},
+    mediaKey() {}, combo() {}, clipboardSecret: () => false, clipboardSeq: () => 0, allowForeground() {}, quickSettings() {},
+    recycleInfo: () => ({ items: 3, size: 48_300_000 }), emptyRecycle() {}, lock() {},
+    fileVersion: () => null, processMemory: () => ({}), pidsOf: () => [],
   };
 } else {
   const koffi = require('koffi');
@@ -17,6 +19,8 @@ if (!isWin) {
   const kernel32 = koffi.load('kernel32.dll');
   const shell32 = koffi.load('shell32.dll');
   const dwm = koffi.load('dwmapi.dll');
+  const versionDll = koffi.load('version.dll');
+  const psapi = koffi.load('psapi.dll');
 
   koffi.struct('RECT', { left: 'int32', top: 'int32', right: 'int32', bottom: 'int32' });
   koffi.struct('APPBARDATA', {
@@ -24,6 +28,11 @@ if (!isWin) {
   });
   koffi.struct('SHQUERYRBINFO', { cbSize: 'uint32', i64Size: 'int64', i64NumItems: 'int64' });
   koffi.struct('MONITORINFO', { cbSize: 'uint32', rcMonitor: 'RECT', rcWork: 'RECT', dwFlags: 'uint32' });
+  koffi.struct('PROCESS_MEMORY_COUNTERS', {
+    cb: 'uint32', PageFaultCount: 'uint32', PeakWorkingSetSize: 'size_t', WorkingSetSize: 'size_t',
+    QuotaPeakPagedPoolUsage: 'size_t', QuotaPagedPoolUsage: 'size_t', QuotaPeakNonPagedPoolUsage: 'size_t',
+    QuotaNonPagedPoolUsage: 'size_t', PagefileUsage: 'size_t', PeakPagefileUsage: 'size_t',
+  });
 
   const f = (lib, sig) => lib.func(sig);
   const FindWindowExW = f(user32, 'intptr_t __stdcall FindWindowExW(intptr_t p, intptr_t c, str16 cls, str16 title)');
@@ -47,6 +56,8 @@ if (!isWin) {
   const SwitchToThisWindow = f(user32, 'void __stdcall SwitchToThisWindow(intptr_t h, int altTab)');
   const AttachThreadInput = f(user32, 'int __stdcall AttachThreadInput(uint32 from, uint32 to, int attach)');
   const BringWindowToTop = f(user32, 'int __stdcall BringWindowToTop(intptr_t h)');
+  const IsHungAppWindow = f(user32, 'int __stdcall IsHungAppWindow(intptr_t h)');
+  const GetClipboardSequenceNumber = f(user32, 'uint32 __stdcall GetClipboardSequenceNumber()');
   const GetCurrentThreadId = f(kernel32, 'uint32 __stdcall GetCurrentThreadId()');
   const AllowSetForegroundWindow = f(user32, 'int __stdcall AllowSetForegroundWindow(uint32 pid)');
   const LockWorkStation = f(user32, 'int __stdcall LockWorkStation()');
@@ -59,6 +70,10 @@ if (!isWin) {
   const SHQueryRecycleBinW = f(shell32, 'int32 __stdcall SHQueryRecycleBinW(str16 root, _Inout_ SHQUERYRBINFO *info)');
   const SHEmptyRecycleBinW = shell32.func('int32 __stdcall SHEmptyRecycleBinW(intptr_t h, str16 root, uint32 flags)');
   const DwmGetWindowAttribute = f(dwm, 'int32 __stdcall DwmGetWindowAttribute(intptr_t h, uint32 attr, _Out_ int32 *val, uint32 size)');
+  const GetFileVersionInfoSizeW = f(versionDll, 'uint32 __stdcall GetFileVersionInfoSizeW(str16 file, _Out_ uint32 *handle)');
+  const GetFileVersionInfoW = f(versionDll, 'int __stdcall GetFileVersionInfoW(str16 file, uint32 handle, uint32 len, void *data)');
+  const VerQueryValueW = f(versionDll, 'int __stdcall VerQueryValueW(void *block, str16 sub, _Out_ void **buf, _Out_ uint32 *len)');
+  const GetProcessMemoryInfo = f(psapi, 'int __stdcall GetProcessMemoryInfo(intptr_t h, _Inout_ PROCESS_MEMORY_COUNTERS *pmc, uint32 cb)');
 
   const wbuf = Buffer.alloc(2048);
   const text = (fn, h) => { const n = fn(h, wbuf, 1024); return wbuf.toString('utf16le', 0, n * 2); };
@@ -104,7 +119,7 @@ if (!isWin) {
       if (cls === 'Progman' || cls === 'Shell_TrayWnd') continue;
       const { pid, exe } = exeOf(h);
       if (pid === process.pid) continue;
-      out.push({ hwnd: Number(h), title, exe, cls });
+      out.push({ hwnd: Number(h), pid, title, exe, cls });
     }
     return out;
   }
@@ -135,11 +150,15 @@ if (!isWin) {
   function activate(h) {
     if (IsIconic(h)) ShowWindow(h, 9);
     const done = () => Number(GetForegroundWindow()) === Number(h);
-    const me = GetCurrentThreadId(); const front = threadOf(GetForegroundWindow()); const target = threadOf(h);
+    const fg = GetForegroundWindow();
+    const me = GetCurrentThreadId(); const front = threadOf(fg); const target = threadOf(h);
     AllowSetForegroundWindow(0xFFFFFFFF);
     keybd_event(0x12, 0, 0, 0); keybd_event(0x12, 0, 2, 0);       // Alt-tryck så Windows tillåter fokusbytet
     // dela inmatningskö med fönstret som har fokus nu, så att SetForegroundWindow godtas
-    const links = [front, target].filter((t, i, a) => t && t !== me && a.indexOf(t) === i);
+    // hoppa över AttachThreadInput om ett fönster har hängt sig, annars fryser Dockan
+    const links = [];
+    if (front && front !== me && !IsHungAppWindow(fg)) links.push(front);
+    if (target && target !== me && target !== front && !IsHungAppWindow(h)) links.push(target);
     for (const t of links) AttachThreadInput(me, t, 1);
     BringWindowToTop(h);
     SetForegroundWindow(h);
@@ -208,6 +227,57 @@ if (!isWin) {
     SetWindowPos(h, -1, x, y, width, height, 0x10);                 // överst, utan att ta fokus
   }
 
+  function fileVersion(file) {
+    if (!file) return null;
+    try {
+      const handle = [0];
+      const sz = GetFileVersionInfoSizeW(file, handle);
+      if (!sz) return null;
+      const block = Buffer.alloc(sz);
+      if (!GetFileVersionInfoW(file, 0, sz, block)) return null;
+      const buf = [null]; const len = [0];
+      const langs = [];
+      if (VerQueryValueW(block, '\\VarFileInfo\\Translation', buf, len) && buf[0] && len[0] >= 4) {
+        const tr = koffi.decode(buf[0], 'uint16', 2);
+        langs.push(tr[0].toString(16).padStart(4, '0') + tr[1].toString(16).padStart(4, '0'));
+      }
+      langs.push('041d04b0', '040904b0', '000004b0');
+      const read = (key) => {
+        for (const l of langs) {
+          if (VerQueryValueW(block, `\\StringFileInfo\\${l}\\${key}`, buf, len) && buf[0] && len[0] > 0) {
+            const chars = koffi.decode(buf[0], 'uint16', len[0]);
+            const s = Buffer.from(chars.buffer, chars.byteOffset, chars.byteLength).toString('utf16le').replace(/\0+$/, '').trim();
+            if (s) return s;
+          }
+        }
+        return '';
+      };
+      return {
+        description: read('FileDescription'),
+        version: read('FileVersion'),
+        product: read('ProductName'),
+        company: read('CompanyName'),
+      };
+    } catch { return null; }
+  }
+
+  function processMemory(pids) {
+    const out = {};
+    const cb = koffi.sizeof('PROCESS_MEMORY_COUNTERS');
+    for (const pid of new Set(pids.filter(Boolean))) {
+      const p = OpenProcess(0x1000, 0, pid);
+      if (!p) continue;
+      const pmc = { cb };
+      if (GetProcessMemoryInfo(p, pmc, cb)) out[pid] = Number(pmc.WorkingSetSize);
+      CloseHandle(p);
+    }
+    return out;
+  }
+
+  function pidsOf(hwnds) {
+    return hwnds.map((h) => exeOf(h)).filter((x) => x.pid);
+  }
+
   const VK = { play: 0xB3, next: 0xB0, prev: 0xB1, mute: 0xAD, voldown: 0xAE, volup: 0xAF };
 
   module.exports = {
@@ -228,10 +298,12 @@ if (!isWin) {
     lock: () => LockWorkStation(),
     // lösenordshanterare märker det de kopierar så att det inte ska sparas
     clipboardSecret: () => ['ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory'].some((n) => IsClipboardFormatAvailable(RegisterClipboardFormatW(n))),
+    clipboardSeq: () => Number(GetClipboardSequenceNumber()),
     // trycker ner tangenterna i ordning och släpper dem baklänges
     combo(keys) { for (const k of keys) keybd_event(k, 0, 0, 0); for (const k of [...keys].reverse()) keybd_event(k, 0, 2, 0); },
     allowForeground: (pid) => AllowSetForegroundWindow(pid),
     // Windows-tangenten + A öppnar snabbinställningarna (nätverk, ljud, batteri)
     quickSettings() { keybd_event(0x5B, 0, 0, 0); keybd_event(0x41, 0, 0, 0); keybd_event(0x41, 0, 2, 0); keybd_event(0x5B, 0, 2, 0); },
+    fileVersion, processMemory, pidsOf,
   };
 }

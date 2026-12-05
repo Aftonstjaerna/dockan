@@ -6,6 +6,9 @@ const PAGES = [['general', 'Allmänt', 'monitor'], ['look', 'Utseende', 'palette
   ['tray', 'Ikoner vid klockan', 'wifi'], ['widgets', 'Widgetar', 'grid-2x2'], ['apps', 'Program i dockan', 'pin'], ['calendar', 'Kalender & väder', 'calendar-days'], ['backup', 'Säkerhetskopia & om', 'archive']];
 let shortcutOk = true;
 let page = PAGES.some((p) => p[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'general';
+let themeQuery = '';
+let themeGroup = 'Alla';
+const themeGroups = () => ['Alla', ...new Set(Object.values(THEMES).map((t) => t.group))];
 
 const row = (title, hint, control) => `<div class="row"><div class="main">${title}${hint ? `<div class="hint">${hint}</div>` : ''}</div>${control}</div>`;
 const toggle = (key, title, hint = '') => row(title, hint, `<input type="checkbox" class="switch" data-key="${key}" ${get(key) ? 'checked' : ''}>`);
@@ -31,7 +34,11 @@ const views = {
     <h3>Fokustimer</h3>${card(range('focusMin', 'Arbetspass', 5, 90, 5, ' min') + range('breakMin', 'Paus', 1, 30, 1, ' min'))}
     <h3>Avsluta</h3>${card(row('Stäng Dockan helt', 'Du hittar också den här knappen via ikonen nere vid klockan.', '<button data-do="quit">Avsluta Dockan</button>'))}`,
   look: () => `<h2>Utseende</h2><h3>Teman (${Object.keys(THEMES).length} st)</h3><div class="hint">Börja med ett färdigt tema och finjustera sedan längst ner.</div>
-    ${[...new Set(Object.values(THEMES).map((t) => t.group))].map((g) => `<h3>${g}</h3>${card(`<div class="themes">${Object.entries(THEMES).filter(([, t]) => t.group === g).map(([id, t]) => `<button class="${config.theme === id ? 'on' : ''}" data-theme="${id}">${swatch(t)}${t.name}</button>`).join('')}</div>`)}`).join('')}
+    <div class="themebar">
+      <input type="text" id="themefilter" placeholder="Sök tema…" value="${esc(themeQuery)}">
+      <div class="pills">${themeGroups().map((g) => `<button class="pill ${themeGroup === g ? 'on' : ''}" data-tgroup="${esc(g)}">${esc(g)}</button>`).join('')}</div>
+    </div>
+    <div id="themelist"></div>
     <h3>Material</h3>${card(
     row('Ljust eller mörkt', '', `<select data-key="mode"><option value="dark" ${config.mode === 'dark' ? 'selected' : ''}>Mörkt</option><option value="light" ${config.mode === 'light' ? 'selected' : ''}>Ljust</option></select>`)
     + row('Färgton', 'Färgen på docka, menyrad och rutor.', `<input type="color" data-key="tint" value="${esc(config.tint)}">`)
@@ -79,6 +86,18 @@ const views = {
 const calendarStatus = () => (calendar.error ? '⚠ ' + esc(calendar.error) : config.calendars.length ? `${calendar.events?.length || 0} händelser inlästa` : 'Ingen kalender ansluten');
 const weatherStatus = () => (weather?.current ? `${esc(weather.city)}: ${Math.round(weather.current.temperature_2m)}°` : esc(weather?.error || 'Hämtar …'));
 
+function renderThemes() {
+  const el = $('#themelist');
+  if (!el) return;
+  const q = themeQuery.trim().toLowerCase();
+  const groups = [...new Set(Object.values(THEMES).map((t) => t.group))].filter((g) => themeGroup === 'Alla' || g === themeGroup);
+  const html = groups.map((g) => {
+    const items = Object.entries(THEMES).filter(([, t]) => t.group === g && (!q || t.name.toLowerCase().includes(q) || t.group.toLowerCase().includes(q)));
+    if (!items.length) return '';
+    return `<h3>${esc(g)} (${items.length})</h3>${card(`<div class="themes">${items.map(([id, t]) => `<button class="${config.theme === id ? 'on' : ''}" data-theme="${id}">${swatch(t)}${esc(t.name)}</button>`).join('')}</div>`)}`;
+  }).join('');
+  el.innerHTML = html || card('<div class="row hint">Inga teman matchar sökningen.</div>');
+}
 function renderList() {
   const q = $('#filter').value.toLowerCase();
   $('#applist').innerHTML = apps.map((a, i) => [a, i]).filter(([a]) => a.name.toLowerCase().includes(q) && !config.pinned.some((p) => p.path === a.path))
@@ -91,6 +110,7 @@ function render() {
   $('aside').innerHTML = `<h1>${icon('sparkles')}Dockan</h1>` + PAGES.map(([id, n, i]) => `<button class="${id === page ? 'on' : ''}" data-page="${id}">${icon(i)}${n}</button>`).join('');
   $('main').innerHTML = views[page]();
   if (page === 'apps') renderList();
+  if (page === 'look') renderThemes();
   $('main').scrollTop = y;
 }
 async function save(patch) { config = await api.setConfig(patch); render(); }
@@ -106,6 +126,11 @@ document.addEventListener('click', async (e) => {
   if (!b) return;
   const d = b.dataset;
   if (d.page) { page = d.page; $('main').scrollTop = 0; render(); }
+  else if (d.tgroup) {
+    themeGroup = d.tgroup;
+    document.querySelectorAll('.pill[data-tgroup]').forEach((p) => p.classList.toggle('on', p.dataset.tgroup === themeGroup));
+    renderThemes();
+  }
   else if (d.theme) save(themePatch(d.theme));
   else if (d.up) save({ widgets: swap(config.widgets, +d.up, +d.up - 1) });
   else if (d.down) save({ widgets: swap(config.widgets, +d.down, +d.down + 1) });
@@ -137,6 +162,7 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'filter') renderList();
+  if (t.id === 'themefilter') { themeQuery = t.value; renderThemes(); }
   if (t.type === 'range') t.nextElementSibling.textContent = t.value + t.nextElementSibling.dataset.unit;
 });
 document.addEventListener('change', (e) => {
