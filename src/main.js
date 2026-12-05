@@ -42,6 +42,14 @@ function saveConfig() {
   fs.writeFileSync(configPath() + '.tmp', JSON.stringify(config, null, 2));
   fs.renameSync(configPath() + '.tmp', configPath());
 }
+// Enkel felsökningslogg: %APPDATA%\Dockan\klick-logg.txt (töms när den blir större än 200 KB)
+function klickLogg(rad) {
+  try {
+    const file = path.join(app.getPath('userData'), 'klick-logg.txt');
+    if (fs.existsSync(file) && fs.statSync(file).size > 200000) fs.writeFileSync(file, '');
+    fs.appendFileSync(file, `${new Date().toLocaleString('sv-SE')} ${rad}\n`);
+  } catch { /* loggen är frivillig */ }
+}
 function broadcast(channel, data) {
   for (const w of [overlay, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send(channel, data);
 }
@@ -660,7 +668,7 @@ const handlers = {
   setConfig: (patch) => updateConfig(patch),
   icon: (file) => iconFor(file),
   apps: () => apps,
-  launch: (file) => launch(file),
+  launch: (file) => { klickLogg('starta: ' + file); return launch(file); },
   pickApp: async () => {
     const r = await dialog.showOpenDialog(settingsWin, {
       title: 'Välj program, genväg eller fil', properties: ['openFile', 'dontAddToRecent', 'noResolveAliases'],
@@ -673,8 +681,10 @@ const handlers = {
       // avgörs här med fönstret som verkligen har fokus just nu, inte det senast kända
       const fg = win.foreground();
       const current = hwnds.indexOf(fg.own ? lastForeign : fg.hwnd);
-      if (current >= 0 && hwnds.length === 1 && !win.isMinimized(hwnds[0])) win.minimize(hwnds[0]);
-      else win.activate(hwnds[(current + 1) % hwnds.length]);
+      let did = '';
+      if (current >= 0 && hwnds.length === 1 && !win.isMinimized(hwnds[0])) { win.minimize(hwnds[0]); did = 'minimera'; }
+      else { const ok = win.activate(hwnds[(current + 1) % hwnds.length]); did = 'aktivera ' + ok; }
+      klickLogg(`klick: fönster ${hwnds.join(',')} | förgrund ${fg.hwnd} (eget=${fg.own}) | ${did} | iconisk ${hwnds.map((h) => win.isMinimized(h)).join(',')}`);
     } else if (['activate', 'minimize', 'close'].includes(action)) win[action](hwnd);
     setTimeout(pollWindows, 150);
     setTimeout(pollWindows, 600);
