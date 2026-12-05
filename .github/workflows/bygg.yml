@@ -1,0 +1,42 @@
+name: Bygg Dockan
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # Windows-delen av koffi hämtas för sig eftersom bygget görs på Linux
+      - run: npm i --force --no-save @koromix/koffi-win32-x64@3.3.8
+      - run: npm run bygg
+      - name: Packa
+        run: |
+          V=$(node -p "require('./package.json').version")
+          mkdir -p ut/Dockan ut/upd
+          cp -r dist/Dockan-win32-x64/. ut/Dockan/
+          find ut/Dockan/locales -name '*.pak' ! -name sv.pak ! -name en-US.pak -delete
+          cp LÄSMIG.txt ut/Dockan/
+          cp -r ut/Dockan/resources ut/upd/ && cp LÄSMIG.txt ut/upd/
+          (cd ut && zip -qr9 "../Dockan-$V-Windows.zip" Dockan)
+          (cd ut/upd && zip -qr9 "../../Dockan-$V-uppdatering.zip" resources LÄSMIG.txt)
+          ls -la *.zip
+      - name: Publicera releaser
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          NOTES="Dockan $V – byggd $(date -u +'%Y-%m-%d %H:%M') UTC.
+          Hela programmet: Dockan-$V-Windows.zip (packa upp och starta Dockan.exe).
+          Uppdatering av en befintlig installation: Dockan-$V-uppdatering.zip (ersätt mappen resources)."
+          for TAG in senaste "v$V"; do
+            gh release delete "$TAG" --yes --cleanup-tag || true
+            gh release create "$TAG" Dockan-*.zip --title "Dockan $V" --notes "$NOTES"
+          done

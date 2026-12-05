@@ -10,3 +10,6 @@ npm run bygg-tray && npm run bygg-helper                         # kräver pytho
 npm run bygg
 ```
 Provkör i demoläge på Linux: `npx electron . --no-sandbox`.
+
+## Utgåvor
+GitHub Actions bygger Windows-versionen vid varje push och lägger den under **Releases → senaste** (och en release per version).

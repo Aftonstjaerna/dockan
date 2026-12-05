@@ -1,4 +1,4 @@
-DOCKAN 1.2.5 – docka och menyrad för Windows 11
+DOCKAN 1.2.6 – docka och menyrad för Windows 11
 
 STARTA
 1. Högerklicka på zip-filen > Extrahera alla (kör inte direkt inifrån zip-filen).
