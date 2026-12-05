@@ -28,7 +28,14 @@ jobs:
           (cd ut && zip -qr9 "../Dockan-$V-Windows.zip" Dockan)
           (cd ut/upd && zip -qr9 "../../Dockan-$V-uppdatering.zip" resources LÄSMIG.txt)
           ls -la *.zip
+      # andra grenar än main: bara en nedladdningsbar byggfil, ingen release
+      - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/main'
+        with:
+          name: Dockan-Windows-${{ github.ref_name }}
+          path: Dockan-*.zip
       - name: Publicera releaser
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
