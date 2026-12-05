@@ -1,0 +1,57 @@
+DOCKAN 1.2.5 – docka och menyrad för Windows 11
+
+STARTA
+1. Högerklicka på zip-filen > Extrahera alla (kör inte direkt inifrån zip-filen).
+2. Öppna mappen och dubbelklicka på Dockan.exe.
+   Programmet är inte signerat. Visar Windows "Windows skyddade datorn":
+   klicka Mer information > Kör ändå. På en jobbdator kan det vara spärrat.
+3. Lägg mappen på sin slutliga plats innan du slår på "Starta med Windows".
+
+ANVÄNDA
+- Klick på ikon: starta, växla till eller minimera programmet.
+- Högerklick på programikon: fäst, ta bort, stäng fönster.
+- Dra fästa ikoner för att byta ordning.
+- Appbiblioteket: tryck på Windows-tangenten eller Ctrl+mellanslag.
+- Inställningar: reglageknappen uppe till höger, eller Dockans ikon nere vid klockan.
+- Avsluta: Kontrollcenter > Avsluta.
+
+NYTT I 1.2
+
+Appbiblioteket
+- Högerklicka på ett program för att fästa det, lossa det, flytta det längst fram
+  eller lägga det i dockan. Dra de fästa för att byta ordning.
+- Piltangenter och Enter fungerar. Esc stänger.
+- Av/på-knappen nere till höger: logga ut, starta om och stäng av kräver två klick.
+
+Widgetar (Inställningar > Widgetar)
+- De nya är avstängda från början. Slå på dem du vill ha.
+- Slår du på väldigt många krymper dockan så att allt får plats.
+
+Nätverk och prestanda
+- Klicka på prestandawidgeten och välj under "Visa i dockan".
+- Trafiken är för hela datorn, inte per program.
+- Internetmätningen (av från början) kontaktar 1.1.1.1 var femte sekund.
+
+Om Windows-tangenten
+- Hjälpprogrammet dockan-helper.exe lyssnar på tangentbordet för att märka när
+  Windows-tangenten trycks ensam. Inget annat sparas eller skickas till Dockan
+  (källkod: native/keys.c). Det är osignerat, så antivirusprogram kan reagera.
+- Det kan stängas av: Inställningar > Allmänt.
+- Windows-tangenten fungerar inte när ett program som körs som administratör
+  är aktivt. Vid helskärm öppnas vanliga Start (om "Göm vid helskärm" är på).
+
+ERSÄTT AKTIVITETSFÄLTET: Inställningar > Windows > "Ersätt Windows aktivitetsfält". Fältet hålls dolt
+hela tiden och Ctrl+Esc öppnar Appbiblioteket i stället för startmenyn. (Windows startmeny och fält är en
+del av Utforskaren och kan inte tas bort helt utan att byta ut Windows skal.)
+
+Om aktivitetsfältet inte kommer tillbaka (t.ex. efter en krasch): starta om datorn
+eller starta om "Utforskaren" i Aktivitetshanteraren. Står det kvar på automatiskt
+dölj: Inställningar > Anpassning > Aktivitetsfältet > Beteende.
+
+KÄLLKOD (mappen Dockan-källkod): npm install, npm start, npm run bygg.
+
+IKONERNA VID KLOCKAN (nytt i 1.1)
+Visas i menyraden, eller i dockan: Inställningar > Ikoner vid klockan.
+Saknas ett programs ikon: avsluta programmet och starta det igen.
+Hjälpprogrammet dockan-tray.exe läser av ikonerna. Vissa antivirusprogram kan
+reagera på det eftersom det är osignerat (källkod: native/tray.c).

@@ -1,0 +1,25 @@
+{
+  "name": "dockan",
+  "version": "1.2.5",
+  "description": "Docka och menyrad för Windows 11",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "bygg": "electron-packager . Dockan --platform=win32 --arch=x64 --out=dist --overwrite --icon=src/icon.ico --asar.unpack=\"**/{*.node,media.ps1,dockan-tray.exe,dockan-helper.exe}\" --ignore=\"^/(test|dist|native|gen_icons.py)\" --ignore=\"koffi-(linux|darwin|freebsd|openbsd|android)\" --ignore=\"node_modules/koffi/(vendor|doc)\"",
+    "bygg-tray": "python -m ziglang cc -target x86_64-windows-gnu -O2 -s native/tray.c -o src/bin/dockan-tray.exe -luser32 -lgdi32 -lshell32",
+    "bygg-helper": "python -m ziglang cc -target x86_64-windows-gnu -O2 -s -municode native/keys.c -o src/bin/dockan-helper.exe -luser32 -lgdi32 -lshell32 -lole32 -liphlpapi"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "ical.js": "^2.2.1",
+    "koffi": "^3.3.8"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.5.0",
+    "lucide-static": "^1"
+  },
+  "productName": "Dockan"
+}
