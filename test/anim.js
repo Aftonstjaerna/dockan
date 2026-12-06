@@ -5,9 +5,8 @@ async function run({ app, overlay }) {
   const js = (c) => overlay.webContents.executeJavaScript(c);
   let fails = 0; const check = (ok, name) => { console.log(ok ? 'ok   ' : 'FEL  ', name); if (!ok) fails++; };
   await sleep(3000);
-  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
   for (const kind of ['genie', 'zoom', 'fade']) {
-    await js(`state.config.animation='${kind}'; snapCache[777]='${png}'; snapAt[777]=Date.now(); flyEffect({act:'minimize', hwnd:777, rect:{x:200,y:150,w:600,h:400}}, 0); 0`);
+    await js(`state.config.animation='${kind}'; flyEffect({act:'minimize', hwnd:777, rect:{x:200,y:150,w:600,h:400}}, 0); 0`);
     await sleep(60);
     check(await js(`!!document.getElementById('fly')`), `${kind}: bilden flyger`);
     await sleep(600);

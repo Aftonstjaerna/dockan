@@ -1,5 +1,5 @@
 'use strict';
-const { app, clipboard, globalShortcut, BrowserWindow, ipcMain, screen, shell, dialog, Tray, Menu, nativeImage, session, desktopCapturer } = require('electron');
+const { app, clipboard, globalShortcut, BrowserWindow, ipcMain, screen, shell, dialog, Tray, Menu, nativeImage, session } = require('electron');
 const fs = require('fs');
 const net = require('net');
 const os = require('os');
@@ -49,23 +49,6 @@ function klickLogg(rad) {
     if (fs.existsSync(file) && fs.statSync(file).size > 200000) fs.writeFileSync(file, '');
     fs.appendFileSync(file, `${new Date().toLocaleString('sv-SE')} ${rad}\n`);
   } catch { /* loggen är frivillig */ }
-}
-// Miniatyrbilder av öppna fönster (för förhandsvisning och animationer). Cachas ett kort tag.
-let thumbCache = { at: 0, map: {} };
-async function windowThumbs(hwnds) {
-  if (!win.isWin || !Array.isArray(hwnds) || !hwnds.length) return {};
-  if (Date.now() - thumbCache.at > 1000) {
-    try {
-      const srcs = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 480, height: 300 } });
-      const map = {};
-      for (const s of srcs) {
-        const m = /^window:(\d+):/.exec(s.id);
-        if (m && !s.thumbnail.isEmpty()) map[m[1]] = s.thumbnail.toDataURL();
-      }
-      thumbCache = { at: Date.now(), map };
-    } catch { /* ingen förhandsvisning just nu */ }
-  }
-  return Object.fromEntries(hwnds.filter((h) => thumbCache.map[h]).map((h) => [h, thumbCache.map[h]]));
 }
 function broadcast(channel, data) {
   for (const w of [overlay, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send(channel, data);
@@ -716,7 +699,6 @@ const handlers = {
     setTimeout(pollWindows, 600);
     return res;
   },
-  thumbs: (hwnds) => windowThumbs(hwnds),
   media: (key) => win.mediaKey(key),
   recent: () => recentFiles(),
   openRecent: (p) => (recentFiles().some((f) => f.path === p) ? shell.openPath(p) : null),
