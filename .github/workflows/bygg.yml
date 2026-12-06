@@ -16,6 +16,9 @@ jobs:
       - run: npm ci
       # Windows-delen av koffi hämtas för sig eftersom bygget görs på Linux
       - run: npm i --force --no-save @koromix/koffi-win32-x64@3.3.8
+      # Hjälpprogrammen (tangentbord, systemfält) byggs från native/-källkoden i stället för att ligga i repot
+      - run: pip install ziglang
+      - run: npm run bygg-tray && npm run bygg-helper
       - run: npm run bygg
       - name: Packa
         run: |

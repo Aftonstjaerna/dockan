@@ -2,3 +2,4 @@ node_modules/
 dist/
 *.zip
 test/*.png
+src/bin/*.exe
