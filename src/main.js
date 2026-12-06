@@ -683,15 +683,17 @@ const handlers = {
     let res = null;
     if (action === 'toggle' && Array.isArray(hwnds) && hwnds.length) {
       // avgörs här med fönstret som verkligen har fokus just nu, inte det senast kända
-      const fg = win.foreground();
+      // ett fel i en av frågorna till Windows får inte stoppa klicket: då aktiveras fönstret ändå
+      const safe = (fn, dflt) => { try { return fn(); } catch (err) { klickLogg('fel i klick: ' + err.message); return dflt; } };
+      const fg = safe(() => win.foreground(), { hwnd: 0, own: false, title: '', fullscreen: false });
       const current = hwnds.indexOf(fg.own ? lastForeign : fg.hwnd);
-      if (current >= 0 && hwnds.length === 1 && !win.isMinimized(hwnds[0])) {
-        res = { act: 'minimize', hwnd: hwnds[0], rect: win.rectOf(hwnds[0]) };
-        win.minimize(hwnds[0]);
+      if (current >= 0 && hwnds.length === 1 && !safe(() => win.isMinimized(hwnds[0]), false)) {
+        res = { act: 'minimize', hwnd: hwnds[0], rect: safe(() => win.rectOf(hwnds[0]), null) };
+        safe(() => win.minimize(hwnds[0]));
       } else {
         const h = hwnds[(current + 1) % hwnds.length];
-        res = { act: 'activate', hwnd: h, rect: win.rectOf(h), wasMin: win.isMinimized(h) };
-        win.activate(h);
+        res = { act: 'activate', hwnd: h, rect: safe(() => win.rectOf(h), null), wasMin: safe(() => win.isMinimized(h), false) };
+        safe(() => win.activate(h));
       }
       klickLogg(`klick: fönster ${hwnds.join(',')} | förgrund ${fg.hwnd} (eget=${fg.own}) | ${res.act} ${res.hwnd}`);
     } else if (['activate', 'minimize', 'close'].includes(action)) win[action](hwnd);

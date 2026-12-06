@@ -1,4 +1,4 @@
-DOCKAN 1.4.1 – docka och menyrad för Windows 11
+DOCKAN 1.4.2 – docka och menyrad för Windows 11
 
 STARTA
 1. Högerklicka på zip-filen > Extrahera alla (kör inte direkt inifrån zip-filen).
@@ -39,6 +39,9 @@ Om Windows-tangenten
 - Det kan stängas av: Inställningar > Allmänt.
 - Windows-tangenten fungerar inte när ett program som körs som administratör
   är aktivt. Vid helskärm öppnas vanliga Start (om "Göm vid helskärm" är på).
+
+NYTT I 1.4.2
+- Klick på en ikon i dockan växlar nu alltid till appen, även när Windows svarar fel på en fråga. Fel loggas i klick-loggen.
 
 NYTT I 1.4.1
 - Miniatyrer vid hovring är borttagna (de gjorde det segt).
