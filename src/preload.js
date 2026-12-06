@@ -1,6 +1,6 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-const calls = ['init', 'setConfig', 'icon', 'apps', 'launch', 'pickApp', 'window', 'media', 'downloads', 'openDownload', 'openFolder', 'reveal',
+const calls = ['init', 'setConfig', 'icon', 'apps', 'launch', 'pickApp', 'window', 'media', 'downloads', 'openDownload', 'openFolder', 'reveal', 'thumbs',
   'emptyTrash', 'settings', 'winSettings', 'lock', 'quit', 'refresh', 'exportConfig', 'importConfig', 'resetConfig', 'trayClick', 'quickSettings',
   'recent', 'openRecent', 'power', 'restore', 'keys', 'openUrl', 'news', 'rates', 'clipCopy', 'clipClear', 'refreshStats'];
 const events = ['config', 'windows', 'system', 'weather', 'calendar', 'media', 'trash', 'blur', 'page', 'tray',

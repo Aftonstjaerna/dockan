@@ -8,7 +8,7 @@ if (!isWin) {
     isWin,
     listWindows: () => [{ hwnd: 1, title: 'Matteplanering – ' + demo[0], exe: 'demo:chrome', cls: 'Demo' }],
     foreground: () => ({ hwnd: 1, title: 'Skrivbordet', fullscreen: false }),
-    activate() {}, minimize() {}, isMinimized: () => false, close() {}, pin() {}, reserve() {}, unreserve() {}, setTaskbarHidden() {},
+    activate() {}, minimize() {}, isMinimized: () => false, rectOf: () => null, close() {}, pin() {}, reserve() {}, unreserve() {}, setTaskbarHidden() {},
     mediaKey() {}, combo() {}, clipboardSecret: () => false, allowForeground() {}, quickSettings() {}, recycleInfo: () => ({ items: 3, size: 48_300_000 }), emptyRecycle() {}, lock() {},
   };
 } else {
@@ -81,6 +81,7 @@ if (!isWin) {
     return { pid, exe };
   }
 
+  const lastRects = new Map();
   function listWindows() {
     const out = [];
     let h = 0;
@@ -104,7 +105,10 @@ if (!isWin) {
       if (cls === 'Progman' || cls === 'Shell_TrayWnd') continue;
       const { pid, exe } = exeOf(h);
       if (pid === process.pid) continue;
-      out.push({ hwnd: Number(h), title, exe, cls });
+      // position för animationer; minimerade fönster behåller sista kända position
+      const rr = {};
+      if (!IsIconic(h) && GetWindowRect(h, rr)) lastRects.set(Number(h), { x: rr.left, y: rr.top, w: rr.right - rr.left, h: rr.bottom - rr.top });
+      out.push({ hwnd: Number(h), title, exe, cls, rect: lastRects.get(Number(h)) || null, min: !!IsIconic(h) });
     }
     return out;
   }
@@ -215,6 +219,7 @@ if (!isWin) {
     // ett redan minimerat fönster tas fram i stället
     minimize: (h) => (IsIconic(h) ? activate(h) : ShowWindow(h, 6)),
     isMinimized: (h) => !!IsIconic(h),
+    rectOf: (h) => lastRects.get(Number(h)) || null,
     close: (h) => PostMessageW(h, 0x10, 0, 0),
     reserve, unreserve, setTaskbarHidden,
     mediaKey: (k) => { if (VK[k]) { keybd_event(VK[k], 0, 1, 0); keybd_event(VK[k], 0, 3, 0); } },

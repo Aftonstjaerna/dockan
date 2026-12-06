@@ -3,7 +3,7 @@ module.exports = {
   theme: 'glas', mode: 'dark', tint: '#16283f', tintOpacity: 62, accent: '#1583ff', radius: 20, prevTheme: 'glas',
   trayPlace: 'menubar', trayHidden: [],
   iconSize: 46, magnify: true, magnifyScale: 1.5, autohide: false, reserveDock: false, showRunning: true,
-  menubar: true, reserveMenubar: true, hideTaskbar: false, hideOnFullscreen: true, autostart: false,
+  menubar: true, reserveMenubar: true, hideTaskbar: false, hideOnFullscreen: true, animation: 'genie', autostart: false,
   menu: { music: true, system: true, battery: true, weather: true, mode: true, control: true, clock: true },
   widgets: [
     { id: 'launcher', on: true }, { id: 'apps', on: true }, { id: 'music', on: true }, { id: 'calendar', on: true },

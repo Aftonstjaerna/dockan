@@ -27,7 +27,8 @@ const views = {
     <h3>Windows</h3>${card(
     toggle('autostart', 'Starta med Windows', 'Dockan startar automatiskt när du loggar in.')
     + toggle('hideTaskbar', 'Ersätt Windows aktivitetsfält', 'Fältet hålls dolt hela tiden (även om Windows tar fram det) och Ctrl+Esc öppnar Appbiblioteket i stället för startmenyn. Allt kommer tillbaka när du avslutar Dockan.')
-    + toggle('hideOnFullscreen', 'Göm vid helskärm', 'Dockan och menyraden döljs för filmer, spel och bildspel.'))}
+    + toggle('hideOnFullscreen', 'Göm vid helskärm', 'Dockan och menyraden döljs för filmer, spel och bildspel.')
+    + row('Animation vid minimering', 'Fönstret flyger till sin ikon i dockan och tillbaka när du öppnar det igen.', `<select data-key="animation">${[['genie', 'Genie (som anden i flaskan)'], ['zoom', 'Zooma in i dockan'], ['fade', 'Tona ut'], ['off', 'Ingen animation']].map(([v, n]) => `<option value="${v}" ${get('animation') === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`))}
     <h3>Fokustimer</h3>${card(range('focusMin', 'Arbetspass', 5, 90, 5, ' min') + range('breakMin', 'Paus', 1, 30, 1, ' min'))}
     <h3>Avsluta</h3>${card(row('Stäng Dockan helt', 'Du hittar också den här knappen via ikonen nere vid klockan.', '<button data-do="quit">Avsluta Dockan</button>'))}`,
   look: () => `<h2>Utseende</h2><h3>Teman (${Object.keys(THEMES).length} st)</h3><div class="hint">Börja med ett färdigt tema och finjustera sedan längst ner.</div>

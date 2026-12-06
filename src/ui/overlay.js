@@ -367,10 +367,14 @@ function tickPomo() {
 }
 
 /* ---------- händelser ---------- */
-function runApp(a) {
+async function runApp(a) {
   const own = a.windows || [];
   if (!own.length) { api.launch(a.path); return; }
-  api.window({ action: 'toggle', hwnds: own.map((w) => w.hwnd) });
+  const hwnds = own.map((w) => w.hwnd);
+  // miniatyrerna behövs för animationen; hämtas bara om de inte nyss hämtats (hovring)
+  if (!hwnds.some((h) => snapCache[h] && Date.now() - snapAt[h] < 4000)) await fetchSnaps(hwnds);
+  const res = await api.window({ action: 'toggle', hwnds });
+  if (res) flyEffect(res, shownApps.indexOf(a));
 }
 document.addEventListener('click', (e) => {
   // en knapp i en popup kan ritas om innan klicket når hit
@@ -539,7 +543,7 @@ document.addEventListener('pointercancel', endPress);
 window.addEventListener('blur', () => { if (press) endPress(); });
 /* Reservlösning: ibland kommer musknappen ner och upp på samma ikon utan att webbläsaren skickar
    något "click" (fönstret är inte aktivt). Då skickas klicket härifrån. */
-const CLICKABLE = '[data-app],[data-tray],[data-keys],[data-media],[data-w],[data-quick],[data-mode],[data-set],'
+const CLICKABLE = '#peek [data-hwnd],[data-app],[data-tray],[data-keys],[data-media],[data-w],[data-quick],[data-mode],[data-set],'
   + '#popup [data-menu],#popup [data-act],#popup [data-day],#popup [data-month],#popup [data-pomo],#popup [data-settings],#popup [data-refresh],#popup [data-folder],#popup [data-set],#popup [data-tray]';
 const sig = (el) => (el ? el.tagName + JSON.stringify(el.dataset) : '');
 let downSig = ''; let seq = 0; let clicked = 0; let downTime = 0;
@@ -580,6 +584,8 @@ function windowShape() {
   if (!state.config || body.contains('fullscreen')) return out;
   // med en ruta öppen tar fönstret hela skärmen, så att ett klick utanför stänger den
   if (popup) { add(0, 0, W, H); return out; }
+  if (flyBox) add(flyBox.x, flyBox.y, flyBox.x + flyBox.w, flyBox.y + flyBox.h);
+  if (peekEl && !peekEl.hidden) { const r = peekEl.getBoundingClientRect(); add(r.left - 6, r.top - 6, r.right + 6, r.bottom + 6); }
   const bar = $('#menubar');
   if (!bar.hidden) add(0, 0, W, bar.offsetHeight + 2);
   const away = body.contains('autohide') && !$('#dockwrap').classList.contains('show');
@@ -642,6 +648,7 @@ async function start() {
     state.windows = w.list; state.active = w.active; state.title = w.title;
     document.body.classList.toggle('fullscreen', state.config.hideOnFullscreen && w.fullscreen);
     renderSlot('apps'); if (changed) renderMenubar();
+    if (peekEl && !peekEl.hidden) showPeek(peekFor, document.querySelector(`.app-tile[data-app="${peekFor}"]`));
   });
   api.on('apps', (list) => { state.apps = list; renderSlot('apps', true); });
   api.on('system', (s) => { state.system = s; sample(); renderSlot('system'); renderMenubar(); updateStats(); });
@@ -662,3 +669,95 @@ async function start() {
   }
   startExtras(init);
 }
+
+// ---- Miniatyrer, animationer och förhandsvisning av fönster ----
+const snapCache = {}; const snapAt = {};
+let flyBox = null;     // området som animationen just nu ritar i (släpps igenom av formen)
+async function fetchSnaps(hwnds) {
+  try {
+    const got = await api.thumbs(hwnds);
+    for (const k of Object.keys(got || {})) { snapCache[k] = got[k]; snapAt[k] = Date.now(); }
+  } catch { /* utan miniatyr hoppar vi över animationen */ }
+}
+// Flyger en bild av fönstret mellan fönstret och ikonen i dockan (samma sätt som "anden i flaskan" på Mac)
+function flyEffect(res, idx) {
+  const kind = state.config?.animation || 'genie';
+  const snap = snapCache[res.hwnd];
+  if (kind === 'off' || !snap) return;
+  const restoring = res.act === 'activate';
+  if (restoring && !res.wasMin) return;
+  const tile = document.querySelector(`.app-tile[data-app="${idx}"]`);
+  const ir = tile ? tile.getBoundingClientRect() : { left: innerWidth / 2 - 20, top: innerHeight - 60, width: 40, height: 40 };
+  const win = res.rect || { x: innerWidth * 0.2, y: innerHeight * 0.2, w: innerWidth * 0.6, h: innerHeight * 0.6 };
+  const tw = Math.max(48, win.w * 0.12); const th = tw * 0.7;
+  const small = { x: ir.left + ir.width / 2 - tw / 2, y: ir.top + ir.height / 2 - th / 2, w: tw, h: th };
+  const [a, b] = restoring ? [small, win] : [win, small];
+  const dx = b.x - a.x; const dy = b.y - a.y; const sx = b.w / a.w; const sy = b.h / a.h;
+  const fly = document.createElement('div'); fly.id = 'fly';
+  Object.assign(fly.style, { left: a.x + 'px', top: a.y + 'px', width: a.w + 'px', height: a.h + 'px', backgroundImage: `url("${snap}")` });
+  document.body.appendChild(fly);
+  flyBox = { x: Math.min(a.x, b.x) - 24, y: Math.min(a.y, b.y) - 24, w: Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x) + 48, h: Math.max(a.y + a.h, b.y + b.h) - Math.min(a.y, b.y) + 48 };
+  const end = `translate(${dx}px,${dy}px) scale(${sx},${sy})`;
+  const mid = `translate(${dx * 0.5}px,${dy * 0.5}px) scale(${(1 + sx) / 2},${(1 + sy) / 2}) skewX(${restoring ? -8 : 8}deg)`;
+  const from = restoring ? 0.35 : 1; const to = restoring ? 1 : 0.35;
+  let frames; let dur = 380;
+  if (kind === 'fade') {
+    frames = [{ opacity: restoring ? 0 : 1 }, { opacity: restoring ? 1 : 0 }]; dur = 260;
+    Object.assign(fly.style, { left: win.x + 'px', top: win.y + 'px', width: win.w + 'px', height: win.h + 'px' });
+  } else if (kind === 'zoom') {
+    frames = [{ transform: 'none', opacity: restoring ? 0 : 1 }, { transform: end, opacity: restoring ? 1 : 0 }];
+  } else {
+    frames = [{ transform: 'none', opacity: from }, { transform: mid, opacity: (from + to) / 2, offset: 0.5 }, { transform: end, opacity: to }];
+  }
+  if (restoring && kind === 'genie') { fly.style.left = small.x + 'px'; fly.style.top = small.y + 'px'; fly.style.width = small.w + 'px'; fly.style.height = small.h + 'px'; }
+  const done = () => { fly.remove(); flyBox = null; };
+  const anim = fly.animate(frames, { duration: dur, easing: 'cubic-bezier(.45,.05,.55,.95)', fill: 'forwards' });
+  anim.onfinish = done; anim.oncancel = done;
+}
+
+// Hovra över en app i dockan: visa alla dess fönster som miniatyrer. Klicka för att öppna rätt fönster.
+let peekEl = null; let peekFor = -1; let peekTimer = 0; let peekFetchAt = 0;
+function peek() {
+  if (!peekEl) {
+    peekEl = document.createElement('div'); peekEl.id = 'peek'; peekEl.hidden = true;
+    peekEl.addEventListener('pointerenter', () => clearTimeout(peekTimer));
+    peekEl.addEventListener('pointerleave', hidePeekSoon);
+    peekEl.addEventListener('click', (e) => {
+      const card = e.target.closest('[data-hwnd]'); if (!card) return;
+      e.stopPropagation(); hidePeek();
+      api.window({ action: 'activate', hwnd: Number(card.dataset.hwnd) });
+    });
+    document.body.appendChild(peekEl);
+  }
+  return peekEl;
+}
+function hidePeek() { if (peekEl) peekEl.hidden = true; peekFor = -1; }
+function hidePeekSoon() { clearTimeout(peekTimer); peekTimer = setTimeout(hidePeek, 220); }
+function showPeek(idx, tile) {
+  const a = shownApps[idx];
+  if (!a || !a.windows?.length || !tile || popup) return hidePeek();
+  clearTimeout(peekTimer); peekFor = idx;
+  const now = Date.now();
+  const el = peek();
+  el.innerHTML = a.windows.map((w) => `<button class="peek-card${w.hwnd === state.active ? ' on' : ''}" data-hwnd="${w.hwnd}"><span class="peek-img" style="${snapCache[w.hwnd] ? `background-image:url("${snapCache[w.hwnd]}")` : ''}">${snapCache[w.hwnd] ? '' : icon('monitor')}</span><span class="peek-title">${esc(w.title)}</span></button>`).join('');
+  el.hidden = false;
+  const r = tile.getBoundingClientRect();
+  const width = Math.min(innerWidth - 16, a.windows.length * 214 + 20);
+  el.style.width = width + 'px';
+  el.style.left = Math.max(8, Math.min(innerWidth - width - 8, r.left + r.width / 2 - width / 2)) + 'px';
+  el.style.top = Math.max(8, r.top - el.offsetHeight - 12) + 'px';
+  if (now - peekFetchAt > 1500 && a.windows.some((w) => !snapCache[w.hwnd] || now - snapAt[w.hwnd] > 1500)) {
+    peekFetchAt = now;
+    fetchSnaps(a.windows.map((w) => w.hwnd)).then(() => { if (peekFor === idx && !el.hidden) showPeek(idx, tile); });
+  }
+}
+document.addEventListener('pointerover', (e) => {
+  const tile = e.target.closest?.('.app-tile.running');
+  if (tile && !popup) showPeek(Number(tile.dataset.app), tile);
+  else if (e.target.closest?.('#peek')) clearTimeout(peekTimer);
+});
+document.addEventListener('pointerout', (e) => {
+  if (!e.target.closest?.('.app-tile.running, #peek')) return;
+  if (e.relatedTarget?.closest?.('.app-tile.running, #peek')) return;
+  hidePeekSoon();
+});

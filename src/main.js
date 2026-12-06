@@ -1,5 +1,5 @@
 'use strict';
-const { app, clipboard, globalShortcut, BrowserWindow, ipcMain, screen, shell, dialog, Tray, Menu, nativeImage, session } = require('electron');
+const { app, clipboard, globalShortcut, BrowserWindow, ipcMain, screen, shell, dialog, Tray, Menu, nativeImage, session, desktopCapturer } = require('electron');
 const fs = require('fs');
 const net = require('net');
 const os = require('os');
@@ -49,6 +49,23 @@ function klickLogg(rad) {
     if (fs.existsSync(file) && fs.statSync(file).size > 200000) fs.writeFileSync(file, '');
     fs.appendFileSync(file, `${new Date().toLocaleString('sv-SE')} ${rad}\n`);
   } catch { /* loggen är frivillig */ }
+}
+// Miniatyrbilder av öppna fönster (för förhandsvisning och animationer). Cachas ett kort tag.
+let thumbCache = { at: 0, map: {} };
+async function windowThumbs(hwnds) {
+  if (!win.isWin || !Array.isArray(hwnds) || !hwnds.length) return {};
+  if (Date.now() - thumbCache.at > 1000) {
+    try {
+      const srcs = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 480, height: 300 } });
+      const map = {};
+      for (const s of srcs) {
+        const m = /^window:(\d+):/.exec(s.id);
+        if (m && !s.thumbnail.isEmpty()) map[m[1]] = s.thumbnail.toDataURL();
+      }
+      thumbCache = { at: Date.now(), map };
+    } catch { /* ingen förhandsvisning just nu */ }
+  }
+  return Object.fromEntries(hwnds.filter((h) => thumbCache.map[h]).map((h) => [h, thumbCache.map[h]]));
 }
 function broadcast(channel, data) {
   for (const w of [overlay, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send(channel, data);
@@ -680,18 +697,26 @@ const handlers = {
     return r.canceled ? null : appFromPath(r.filePaths[0]);
   },
   window: ({ action, hwnd, hwnds }) => {
+    let res = null;
     if (action === 'toggle' && Array.isArray(hwnds) && hwnds.length) {
       // avgörs här med fönstret som verkligen har fokus just nu, inte det senast kända
       const fg = win.foreground();
       const current = hwnds.indexOf(fg.own ? lastForeign : fg.hwnd);
-      let did = '';
-      if (current >= 0 && hwnds.length === 1 && !win.isMinimized(hwnds[0])) { win.minimize(hwnds[0]); did = 'minimera'; }
-      else { const ok = win.activate(hwnds[(current + 1) % hwnds.length]); did = 'aktivera ' + ok; }
-      klickLogg(`klick: fönster ${hwnds.join(',')} | förgrund ${fg.hwnd} (eget=${fg.own}) | ${did} | iconisk ${hwnds.map((h) => win.isMinimized(h)).join(',')}`);
+      if (current >= 0 && hwnds.length === 1 && !win.isMinimized(hwnds[0])) {
+        res = { act: 'minimize', hwnd: hwnds[0], rect: win.rectOf(hwnds[0]) };
+        win.minimize(hwnds[0]);
+      } else {
+        const h = hwnds[(current + 1) % hwnds.length];
+        res = { act: 'activate', hwnd: h, rect: win.rectOf(h), wasMin: win.isMinimized(h) };
+        win.activate(h);
+      }
+      klickLogg(`klick: fönster ${hwnds.join(',')} | förgrund ${fg.hwnd} (eget=${fg.own}) | ${res.act} ${res.hwnd}`);
     } else if (['activate', 'minimize', 'close'].includes(action)) win[action](hwnd);
     setTimeout(pollWindows, 150);
     setTimeout(pollWindows, 600);
+    return res;
   },
+  thumbs: (hwnds) => windowThumbs(hwnds),
   media: (key) => win.mediaKey(key),
   recent: () => recentFiles(),
   openRecent: (p) => (recentFiles().some((f) => f.path === p) ? shell.openPath(p) : null),

@@ -109,6 +109,25 @@
     }
   }
 
+  // ---- Lugnare teman: platta ytor, tunna linjer, inget glas eller glöd ----
+  const CALM = [
+    ['Matt', 'Modern', 8, (c) => ({ edge: 'rgba(0,0,0,.14)', shine: 'none' })],
+    ['Kontor', 'Modern', 6, (c) => ({ edge: 'rgba(0,0,0,.18)', shine: 'inset 0 1px 0 rgba(255,255,255,.5)', font: '"Segoe UI",system-ui,sans-serif' })],
+  ];
+  const CALM_PAL = [
+    ['Grafit', 'dark', '#2b2e33', 96, '#8ab4f8'],
+    ['Mint', 'light', '#f1f7f5', 97, '#0f766e'],
+    ['Lavendel', 'light', '#f4f2fb', 97, '#5b4bb5'],
+    ['Persika', 'light', '#fdf4ef', 97, '#c2410c'],
+    ['Skog', 'dark', '#18221c', 96, '#86c99b'],
+    ['Hav', 'dark', '#15252e', 96, '#7fc8d9'],
+  ];
+  for (const [sk, group, radius, skin] of CALM) {
+    for (const [pn, mode, tint, tintOpacity, accent] of CALM_PAL) {
+      add(`${slug(sk)}-${slug(pn)}`, `${sk} ${pn}`, 'Lugna', mode, tint, tintOpacity, accent, radius, skin(accent));
+    }
+  }
+
   window.THEMES = T;
   window.themePatch = (id) => { const { mode, tint, tintOpacity, accent, radius } = T[id]; return { theme: id, mode, tint, tintOpacity, accent, radius }; };
 })();
