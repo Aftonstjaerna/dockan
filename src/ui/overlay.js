@@ -371,8 +371,11 @@ async function runApp(a) {
   const own = a.windows || [];
   if (!own.length) { api.launch(a.path); return; }
   const hwnds = own.map((w) => w.hwnd);
-  const res = await api.window({ action: 'toggle', hwnds });
-  if (res) flyEffect(res, shownApps.indexOf(a));
+  try {
+    const res = await api.window({ action: 'toggle', hwnds });
+    kl(`toggle ${a.name}: ${res ? res.act : 'inget svar'}`);
+    if (res) flyEffect(res, shownApps.indexOf(a));
+  } catch (err) { kl(`fel i runApp ${a.name}: ${err.message}`); }
 }
 document.addEventListener('click', (e) => {
   // en knapp i en popup kan ritas om innan klicket når hit
@@ -388,7 +391,7 @@ document.addEventListener('click', (e) => {
   if ((el = t('[data-media]'))) { api.media(el.dataset.media); return; }
   if ((el = t('[data-app]'))) {
     const a = shownApps[el.dataset.app];
-    if (!a) return;
+    if (!a) { kl(`klick på app ${el.dataset.app} men ingen app finns där (${shownApps.length} st)`); return; }
     if (!a.windows?.length) { const tile = el; tile.classList.add('launching'); setTimeout(() => tile.classList.remove('launching'), 1600); }
     closePopup(); runApp(a); return;
   }
@@ -545,10 +548,13 @@ const CLICKABLE = '[data-app],[data-tray],[data-keys],[data-media],[data-w],[dat
   + '#popup [data-menu],#popup [data-act],#popup [data-day],#popup [data-month],#popup [data-pomo],#popup [data-settings],#popup [data-refresh],#popup [data-folder],#popup [data-set],#popup [data-tray]';
 const sig = (el) => (el ? el.tagName + JSON.stringify(el.dataset) : '');
 let downSig = ''; let seq = 0; let clicked = 0; let downTime = 0;
+// felsökning: skriver till klick-loggen i Dockan (inget annat)
+const kl = (rad) => { try { api.klicklogg(rad).catch(() => {}); } catch { /* ignorera */ } };
 document.addEventListener('pointerdown', (e) => {
   seq++; downTime = Date.now();
   const el = e.button === 0 ? e.target.closest?.(CLICKABLE) : null;
   downSig = sig(el);
+  if (el?.dataset.app !== undefined) kl(`tryck på app ${el.dataset.app} (press=${!!press}, popup=${!!popup}, flyBox=${!!flyBox}, swallow=${swallowClick})`);
 }, true);
 document.addEventListener('click', () => { clicked = seq; }, true);
 document.addEventListener('pointerup', (e) => {
@@ -560,6 +566,7 @@ document.addEventListener('pointerup', (e) => {
   setTimeout(() => {
     if (clicked >= mine) return;
     clicked = mine;
+    kl(`reservklick på ${want.slice(0, 40)}`);
     const target = document.elementFromPoint(e.clientX, e.clientY)?.closest(CLICKABLE) || under;
     if (target?.isConnected) target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
   }, 80);
@@ -608,6 +615,8 @@ function sendShape() {
   if (key !== shapeSent) { shapeSent = key; api.shape(rects); }
 }
 setInterval(sendShape, 50);
+// felsökning: tillståndet var femte minut, så vi ser vad som ändras över tid
+setInterval(() => kl(`hälsa: press=${!!press} dragging=${!!(press && press.dragging)} swallow=${swallowClick} popup=${popup ? popup.id : '-'} flyBox=${!!flyBox} apps=${shownApps.length} seq=${seq} clicked=${clicked} dragclass=${document.body.classList.contains('dragging')}`), 5 * 60000);
 document.addEventListener('mousemove', (e) => {
   const onDock = !!e.target.closest?.('#dock, #hotzone');
   if (onDock) { clearTimeout(hideTimer); hideTimer = null; $('#dockwrap').classList.add('show'); }

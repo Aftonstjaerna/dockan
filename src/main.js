@@ -727,6 +727,7 @@ const handlers = {
   },
   // visar filen i sin mapp (Utforskaren på Windows, Finder på Mac)
   reveal: (file) => { if (typeof file === 'string' && file && fs.existsSync(file)) shell.showItemInFolder(file); },
+  klicklogg: (rad) => klickLogg(String(rad).slice(0, 300)),
   emptyTrash: () => win.emptyRecycle(() => broadcast('trash', win.recycleInfo())),
   settings: (page) => openSettings(page),
   winSettings: (uri) => { if (win.isWin && /^ms-settings:[a-z-]*$/.test(uri)) shell.openExternal(uri); },

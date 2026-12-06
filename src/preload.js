@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const calls = ['init', 'setConfig', 'icon', 'apps', 'launch', 'pickApp', 'window', 'media', 'downloads', 'openDownload', 'openFolder', 'reveal',
   'emptyTrash', 'settings', 'winSettings', 'lock', 'quit', 'refresh', 'exportConfig', 'importConfig', 'resetConfig', 'trayClick', 'quickSettings',
-  'recent', 'openRecent', 'power', 'restore', 'keys', 'openUrl', 'news', 'rates', 'clipCopy', 'clipClear', 'refreshStats'];
+  'recent', 'openRecent', 'power', 'restore', 'keys', 'openUrl', 'news', 'rates', 'clipCopy', 'clipClear', 'refreshStats', 'klicklogg'];
 const events = ['config', 'windows', 'system', 'weather', 'calendar', 'media', 'trash', 'blur', 'page', 'tray',
   'launcher', 'apps', 'net', 'online', 'disks', 'clipboard'];
 const api = Object.fromEntries(calls.map((c) => [c, (arg) => ipcRenderer.invoke(c, arg)]));
