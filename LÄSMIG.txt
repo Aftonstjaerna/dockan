@@ -1,4 +1,4 @@
-DOCKAN 1.4.3 – docka och menyrad för Windows 11
+DOCKAN 1.5.0 – docka och menyrad för Windows 11
 
 STARTA
 1. Högerklicka på zip-filen > Extrahera alla (kör inte direkt inifrån zip-filen).
@@ -39,6 +39,9 @@ Om Windows-tangenten
 - Det kan stängas av: Inställningar > Allmänt.
 - Windows-tangenten fungerar inte när ett program som körs som administratör
   är aktivt. Vid helskärm öppnas vanliga Start (om "Göm vid helskärm" är på).
+
+NYTT I 1.5.0
+- 500 nya teman, totalt 666. Stilarna är inspirerade av väder, vind och vatten, gamla och nya OS, Amiga, Commodore, Nintendo, Sega, DICE och Benefactor. Välj under Inställningar > Tema.
 
 NYTT I 1.4.3
 - Felsökning: klick-loggen visar nu varje tryck på en app, om klicket når fram, och en hälsorad var femte minut. Det hjälper oss hitta varför klick slutar fungera efter en stund.
