@@ -43,3 +43,29 @@ jobs:
             gh release delete "$TAG" --yes --cleanup-tag || true
             gh release create "$TAG" Dockan-*.zip --title "Dockan $V" --notes "$NOTES"
           done
+
+  mac:
+    needs: windows
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      # Hjälpprogrammet för fönster och tangenter byggs med Swift på Mac
+      - run: npm run bygg-mac-helper
+      - run: npm run bygg-mac
+      # Osignerad (ad hoc) eftersom det inte finns något Apple-konto; användaren öppnar den med högerklick första gången
+      - name: Packa
+        run: |
+          V=$(node -p "require('./package.json').version")
+          codesign --force --deep --sign - dist/Dockan-darwin-arm64/Dockan.app
+          mkdir -p ut && cp -R dist/Dockan-darwin-arm64/Dockan.app ut/ && cp LÄSMIG-MAC.txt ut/
+          (cd ut && zip -qr9 "../Dockan-$V-Mac-ARM.zip" Dockan.app LÄSMIG-MAC.txt)
+          ls -la *.zip
+      - name: Lägg till i releaserna
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          for TAG in senaste "v$V"; do gh release upload "$TAG" "Dockan-$V-Mac-ARM.zip" --clobber; done

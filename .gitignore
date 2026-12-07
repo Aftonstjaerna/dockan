@@ -3,3 +3,4 @@ dist/
 *.zip
 test/*.png
 src/bin/*.exe
+src/bin/dockan-mac

@@ -6,7 +6,9 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const ICAL = require('ical.js');
-const win = require('./win');
+const win = process.platform === 'darwin' ? require('./mac') : require('./win');
+// Riktiga system: Windows eller Mac (i demoläget körs övriga system med påhittad data)
+const REAL = win.isWin || win.isMac;
 const DEFAULTS = require('./defaults');
 
 const MENUBAR_H = 28;
@@ -25,6 +27,8 @@ function sanitize(raw) {
   c.menu = { ...DEFAULTS.menu, ...c.menu };
   c.sysShow = { ...DEFAULTS.sysShow, ...c.sysShow };
   c.countdown = { ...DEFAULTS.countdown, ...c.countdown };
+  // Mac har sin egen menyrad och inget aktivitetsfält eller systemfält att ersätta
+  if (process.platform === 'darwin') Object.assign(c, { menubar: false, reserveMenubar: false, hideTaskbar: false, trayPlace: 'off' });
   c.links = c.links.filter((l) => l && typeof l.name === 'string' && /^https?:\/\//i.test(l.url));
   if (c.startPins !== null && !Array.isArray(c.startPins)) c.startPins = null;
   const known = new Set(DEFAULTS.widgets.map((w) => w.id));
@@ -74,7 +78,23 @@ function walk(dir, out, depth = 0) {
     else if (/\.(lnk|url)$/i.test(e.name) && !/uninstall|avinstallera|readme|help|hjälp|website|license/i.test(e.name)) out.push(p);
   }
 }
+// Mac: program ligger som .app-paket i Program-mappen
+function scanMacApps() {
+  const dirs = ['/Applications', '/System/Applications', path.join(os.homedir(), 'Applications')];
+  const byName = new Map();
+  for (const d of dirs) {
+    try {
+      for (const n of fs.readdirSync(d)) {
+        if (!n.endsWith('.app')) continue;
+        const name = n.slice(0, -4);
+        if (!byName.has(name.toLowerCase())) byName.set(name.toLowerCase(), { name, path: path.join(d, n), exe: path.join(d, n) });
+      }
+    } catch { /* mappen finns inte */ }
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'sv'));
+}
 function scanApps() {
+  if (win.isMac) { apps = scanMacApps(); return Promise.resolve(); }
   if (!win.isWin) {
     apps = ['Utforskaren', 'Google Chrome', 'Microsoft Edge', 'Anteckningar', 'Kalkylatorn', 'Paint', 'Word', 'Excel', 'PowerPoint', 'Spotify', 'Teams', 'Inställningar']
       .map((name) => ({ name, path: 'demo:' + name, exe: name === 'Google Chrome' ? 'demo:chrome' : '' }));
@@ -108,6 +128,10 @@ function refreshApps() {
   return appsScan;
 }
 function defaultPinned() {
+  if (win.isMac) {
+    const want = ['Finder', 'Safari', 'Mail', 'Kalender', 'Calendar', 'Anteckningar', 'Notes', 'Systeminställningar', 'System Settings'];
+    return apps.filter((a) => want.includes(a.name)).slice(0, 5);
+  }
   if (!win.isWin) return apps.slice(0, 3);
   const pf = process.env.ProgramFiles || 'C:\\Program Files';
   const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
@@ -135,8 +159,14 @@ function shellIcon(file) {
   });
 }
 async function iconFor(file) {
-  if (!win.isWin || !file) return null;
+  if (!REAL || !file) return null;
   if (iconCache.has(file)) return iconCache.get(file);
+  if (win.isMac) {
+    let url = null;
+    try { url = (await app.getFileIcon(file, { size: 'large' })).toDataURL(); } catch { url = null; }
+    iconCache.set(file, url);
+    return url;
+  }
   // Windows egen ikon för genvägen eller programmet (samma som i Utforskaren) är den mest korrekta
   const own = await shellIcon(file);
   if (own) { iconCache.set(file, own); return own; }
@@ -168,6 +198,7 @@ function defaultStart() {
   return out.slice(0, 21);
 }
 function recentFiles() {
+  if (win.isMac) return downloads().map(({ name, path: p, time }) => ({ name, path: p, time }));
   if (!win.isWin) return ['Matteprov kapitel 3.docx', 'Planering v49.pdf', 'Betygsunderlag.xlsx', 'Klassfoto.jpg'].map((name, i) => ({ name, path: 'demo:' + name, time: Date.now() - i * 5400000 }));
   const dir = app.getPath('recent');
   let list = [];
@@ -185,7 +216,7 @@ function recentFiles() {
 }
 
 async function launch(file) {
-  if (!win.isWin) return;
+  if (!REAL) return;
   win.allowForeground(0xFFFFFFFF); // annars kan det nya fönstret hamna bakom de andra
   if (file.startsWith('shell:')) { spawn('explorer.exe', [file], { detached: true, stdio: 'ignore' }).unref(); return; }
   const err = await shell.openPath(file);
@@ -291,7 +322,18 @@ async function refreshCalendars() {
 }
 
 let mediaProc = null;
+// Mac: musik frågas via AppleScript (Music och Spotify) med ett par sekunders mellanrum
+let macMediaTimer = null;
+function syncMacMedia() {
+  const wanted = config.widgets.some((w) => w.id === 'music' && w.on) || (config.menubar && config.menu.music);
+  if (!wanted) { clearInterval(macMediaTimer); macMediaTimer = null; return; }
+  if (macMediaTimer) return;
+  const poll = () => win.nowPlaying((m) => { cache.media = m; broadcast('media', m); });
+  poll();
+  macMediaTimer = setInterval(poll, 2500);
+}
 function syncMedia() {
+  if (win.isMac) return syncMacMedia();
   const wanted = win.isWin && (config.widgets.some((w) => w.id === 'music' && w.on) || (config.menubar && config.menu.music));
   if (!wanted) { mediaProc?.kill(); mediaProc = null; return; }
   if (mediaProc) return;
@@ -443,7 +485,7 @@ function toggleLauncher() {
 }
 function syncShortcut() {
   globalShortcut.unregisterAll();
-  shortcutOk = !config.ctrlSpace || globalShortcut.register('Control+Space', toggleLauncher);
+  shortcutOk = !config.ctrlSpace || globalShortcut.register(win.isMac ? 'Alt+Space' : 'Control+Space', toggleLauncher);
 }
 
 /* ---------- data till widgetarna ---------- */
@@ -508,6 +550,14 @@ const news = () => cachedFetch('news' + config.newsUrl, 10 * 60000, async () => 
 });
 const rates = () => cachedFetch('rates', 3600000, () => getJson('https://api.frankfurter.dev/v1/latest?base=SEK&symbols=EUR,USD,GBP,NOK,DKK'));
 function power(action) {
+  if (win.isMac) {
+    if (action === 'lock') win.lock();
+    else if (action === 'sleep') win.sleep();
+    else if (action === 'shutdown') win.shutdown();
+    else if (action === 'restart') win.restart();
+    else if (action === 'logoff') win.logoff();
+    return;
+  }
   if (!win.isWin) return;
   if (action === 'lock') { win.lock(); return; }
   const run = (file, args) => execFile(file, args, { windowsHide: true }, (e) => { if (e) dialog.showErrorBox('Dockan', 'Windows kunde inte utföra åtgärden.\n' + e.message); });
@@ -543,7 +593,18 @@ function pinOverlay() {
 // Fönstret klipps till de delar som renderaren säger syns. Tomt betyder en enda pixel,
 // eftersom en tom lista skulle ge tillbaka hela skärmen.
 let shape = [{ x: 0, y: 0, width: 1, height: 1 }];
-function applyShape() { if (overlay && !overlay.isDestroyed()) overlay.setShape(shape); }
+function applyShape() {
+  if (win.isMac) { macClickThrough(); return; }
+  if (overlay && !overlay.isDestroyed()) overlay.setShape(shape);
+}
+// Mac kan inte klippa fönstret till en form: fönstret släpper då igenom musen överallt utom där dockan och menyerna syns
+function macClickThrough() {
+  if (!overlay || overlay.isDestroyed()) return;
+  const p = screen.getCursorScreenPoint(); const b = overlay.getBounds();
+  const x = p.x - b.x; const y = p.y - b.y;
+  const inside = shape.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
+  overlay.setIgnoreMouseEvents(!inside, { forward: true });
+}
 function setShape(rects) {
   if (!Array.isArray(rects)) return;
   const ok = rects.slice(0, 12).filter((r) => r && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger(r[k]) && r[k] >= 0 && r[k] < 20000));
@@ -568,6 +629,7 @@ function createOverlay() {
   });
   harden(overlay);
   overlay.setAlwaysOnTop(true, 'pop-up-menu');
+  if (win.isMac) overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   shape = [{ x: 0, y: 0, width: 1, height: 1 }];
   applyShape();
   overlay.loadFile(path.join(__dirname, 'ui', 'overlay.html'));
@@ -614,6 +676,7 @@ function releaseSystem() {
   }
   win.setTaskbarHidden(false);
   mediaProc?.kill();
+  clearInterval(macMediaTimer); macMediaTimer = null;
   stopTray();
   stopHelper();
   globalShortcut.unregisterAll();
@@ -624,13 +687,14 @@ function applySystemSettings(force) {
   const key = JSON.stringify([config.menubar, config.reserveMenubar, config.reserveDock, config.autohide, config.iconSize]);
   if (force || key !== reserveKey) { reserveKey = key; syncReservations(); }
   win.setTaskbarHidden(config.hideTaskbar);
-  if (win.isWin && app.isPackaged) app.setLoginItemSettings({ openAtLogin: config.autostart });
+  if (REAL && app.isPackaged) app.setLoginItemSettings({ openAtLogin: config.autostart });
   syncMedia();
   syncTray();
   syncHelper();
 }
 function scheduleTimers() {
   timers.forEach(clearInterval);
+  if (win.isMac) win.start();
   timers = [
     setInterval(pollWindows, 800),
     setInterval(refreshApps, 10 * 60000),
@@ -639,7 +703,10 @@ function scheduleTimers() {
     setInterval(ping, 5000),
     setInterval(disks, 60000),
     setInterval(pollClipboard, 1200),
-    ...(win.isWin ? [] : [setInterval(() => wantsNet() && demoNet(), 1000)]),
+    ...(win.isWin ? [] : [setInterval(() => wantsNet() && (win.isMac
+      ? win.netCounters((c) => c && netSample(c.rx, c.tx, { name: c.name, kind: 'wifi', speed: 0 }))
+      : demoNet()), 1000)]),
+    ...(win.isMac ? [setInterval(macClickThrough, 30)] : []),
     setInterval(() => broadcast('system', systemStats()), 2000),
     setInterval(refreshWeather, 15 * 60000),
     setInterval(refreshCalendars, Math.max(5, config.calendarRefresh) * 60000),
@@ -666,7 +733,7 @@ function updateConfig(patch) {
 
 /* ---------- IPC ---------- */
 const handlers = {
-  init: () => ({ config, apps, isWin: win.isWin, media: cache.media, weather: cache.weather, system: systemStats(), trash: win.recycleInfo(), tray: trayList(), user: os.userInfo().username, clips, shortcutOk,
+  init: () => ({ config, apps, isWin: win.isWin, isMac: win.isMac, media: cache.media, weather: cache.weather, system: systemStats(), trash: win.recycleInfo(), tray: trayList(), user: os.userInfo().username, clips, shortcutOk,
     calendar: { events: cache.events, error: cache.calendarError, at: cache.calendarAt }, version: app.getVersion() }),
   setConfig: (patch) => updateConfig(patch),
   icon: (file) => iconFor(file),
@@ -709,7 +776,7 @@ const handlers = {
   keys: (name) => {
     if (!KEYS[name]) return;
     if (lastForeign) win.activate(lastForeign);
-    setTimeout(() => win.combo(KEYS[name]), 200);
+    setTimeout(() => win.combo(win.isMac ? name : KEYS[name]), 200);
   },
   openUrl: (url) => (/^https?:\/\//i.test(url) ? shell.openExternal(url) : null),
   news: () => news(),
@@ -723,6 +790,7 @@ const handlers = {
   openDownload: (p) => { if (path.dirname(p) === app.getPath('downloads')) return shell.openPath(p); return null; },
   openFolder: (which) => {
     if (['downloads', 'documents', 'pictures', 'desktop', 'music', 'videos', 'home'].includes(which)) shell.openPath(app.getPath(which));
+    else if (which === 'trash' && win.isMac) shell.openPath(path.join(os.homedir(), '.Trash'));
     else if (which === 'trash' && win.isWin) spawn('explorer.exe', ['shell:RecycleBinFolder'], { detached: true, stdio: 'ignore' }).unref();
   },
   // visar filen i sin mapp (Utforskaren på Windows, Finder på Mac)

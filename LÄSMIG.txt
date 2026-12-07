@@ -1,4 +1,4 @@
-DOCKAN 1.5.1 – docka och menyrad för Windows 11
+DOCKAN 1.6.0 – docka och menyrad för Windows 11
 
 STARTA
 1. Högerklicka på zip-filen > Extrahera alla (kör inte direkt inifrån zip-filen).
@@ -39,6 +39,10 @@ Om Windows-tangenten
 - Det kan stängas av: Inställningar > Allmänt.
 - Windows-tangenten fungerar inte när ett program som körs som administratör
   är aktivt. Vid helskärm öppnas vanliga Start (om "Göm vid helskärm" är på).
+
+NYTT I 1.6.0
+- Dockan finns nu också för Mac med Apple-chip (M1 och nyare). Hämta Dockan-1.6.0-Mac-ARM.zip och följ LÄSMIG-MAC.txt.
+- På Mac används Option+mellanslag för Appbiblioteket och ingen egen menyrad, eftersom Mac har sin egen.
 
 NYTT I 1.5.1
 - 500 nya teman, totalt 666, i grupperna Väder, Vind & vatten, Gamla OS, Nya OS, Retro-OS, Hemdator, Spelkonsoler, Storspel, Framtid och Reto. Välj under Inställningar > Tema.

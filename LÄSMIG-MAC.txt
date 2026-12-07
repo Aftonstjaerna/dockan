@@ -1,0 +1,16 @@
+DOCKAN 1.6.0 för Mac (Apple Silicon) – docka för Mac
+
+INSTALLERA
+1. Packa upp zippen och flytta Dockan.app till mappen Program.
+2. Första gången: högerklicka på Dockan.app och välj Öppna, sedan Öppna igen.
+   (Appen är inte signerad av Apple, därför frågar macOS en gång.)
+3. Ge Dockan behörighet: Systeminställningar > Integritet och säkerhet > Tillgänglighet > slå på Dockan.
+   Utan den kan Dockan inte växla och minimera andra appars fönster.
+
+ANVÄNDNING
+- Option + mellanslag öppnar Appbiblioteket.
+- Menyraden är Macens egen, så Dockan visar ingen egen menyrad.
+- Klicka på en ikon för att växla till appen, eller starta den om den inte är öppen.
+
+TIPS
+Om något inte fungerar: skicka filen ~/Library/Application Support/Dockan/klick-logg.txt.
