@@ -555,8 +555,10 @@ document.addEventListener('pointerdown', (e) => {
   const el = e.button === 0 ? e.target.closest?.(CLICKABLE) : null;
   downSig = sig(el);
   if (el?.dataset.app !== undefined) kl(`tryck på app ${el.dataset.app} (press=${!!press}, popup=${!!popup}, flyBox=${!!flyBox}, swallow=${swallowClick})`);
+  // felsökning: varje tryck, även de utanför dockans appar, så vi ser om trycket når sidan alls
+  else kl(`tryck utanför app: knapp ${e.button}, mål ${e.target?.tagName || '?'}${e.target?.id ? '#' + e.target.id : ''}, under ${document.elementFromPoint(e.clientX, e.clientY)?.tagName || '-'}`);
 }, true);
-document.addEventListener('click', () => { clicked = seq; }, true);
+document.addEventListener('click', (e) => { clicked = seq; if (!e.target?.closest?.('[data-app]')) kl(`klick utanför app: ${e.target?.tagName || '?'}`); }, true);
 document.addEventListener('pointerup', (e) => {
   const want = downSig; downSig = '';
   if (!want || e.button !== 0 || (press && press.dragging) || Date.now() - downTime > 1500) return;

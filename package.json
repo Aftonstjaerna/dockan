@@ -1,6 +1,6 @@
 {
   "name": "dockan",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Docka och menyrad för Windows 11 och Mac",
   "main": "src/main.js",
   "scripts": {
