@@ -342,7 +342,7 @@ function closePopup() {
   popup = null;
   $('#popup').hidden = true; $('#popup').innerHTML = '';
   $('#dockwrap').classList.remove('show');
-  api.focus(false);
+  // dockan förblir fokuserbar: när den var ostyrbar tappades vänsterklick bort (1.6.2)
   sendShape();
 }
 // rita om öppen ruta när data ändras, men aldrig medan man skriver i den
